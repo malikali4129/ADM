@@ -5,7 +5,7 @@
 set -e
 HOST=/usr/bin/adm-native-host
 CHROME_ID=mmcdeiglkbfbicdjboocmhehodogilfl
-# Must match prism-native-host (CHROME_EXTENSION_ID, FIREFOX_EXTENSION_ID); a test checks it.
+# Must match adm-native-host (CHROME_EXTENSION_ID, FIREFOX_EXTENSION_ID); a test checks it.
 FIREFOX_ID=adm@alidownloadmanager.app
 
 chromium_manifest() {

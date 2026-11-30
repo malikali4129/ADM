@@ -10,11 +10,11 @@ import { native } from './native';
 type Ctx = chrome.contextMenus.ContextType;
 
 const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
-  { id: 'prism-link', title: 'Download with Prism', contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
-  { id: 'prism-selection', title: 'Download selection links with Prism', contexts: ['selection'] as Ctx[] },
-  { id: 'prism-all-links', title: 'Download all links with Prism', contexts: ['page', 'selection'] as Ctx[] },
-  { id: 'prism-all-images', title: 'Download all images with Prism', contexts: ['page', 'image'] as Ctx[] },
-  { id: 'prism-all-videos', title: 'Download all videos with Prism', contexts: ['page', 'video', 'audio'] as Ctx[] },
+  { id: 'adm-link', title: 'Download with ADM', contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
+  { id: 'adm-selection', title: 'Download selection links with ADM', contexts: ['selection'] as Ctx[] },
+  { id: 'adm-all-links', title: 'Download all links with ADM', contexts: ['page', 'selection'] as Ctx[] },
+  { id: 'adm-all-images', title: 'Download all images with ADM', contexts: ['page', 'image'] as Ctx[] },
+  { id: 'adm-all-videos', title: 'Download all videos with ADM', contexts: ['page', 'video', 'audio'] as Ctx[] },
 ];
 
 export async function createMenus(): Promise<void> {
@@ -45,8 +45,8 @@ export async function sendSingleLink(url: string, referrer: string | undefined, 
 }
 
 /**
- * "Download with Prism" on a video/audio element that plays a `blob:` (MSE) stream, which has
- * no URL to hand over: open the page's Prism video menu for that element (it knows the post on
+ * "Download with ADM" on a video/audio element that plays a `blob:` (MSE) stream, which has
+ * no URL to hand over: open the page's ADM video menu for that element (it knows the post on
  * a feed and the streams it loaded); without the in-page button, let the app read the page.
  */
 async function downloadElementVideo(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab | undefined): Promise<void> {
@@ -75,22 +75,22 @@ async function downloadElementVideo(info: chrome.contextMenus.OnClickData, tab: 
 export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab | undefined): Promise<void> {
   const tabId = tab?.id;
   switch (info.menuItemId) {
-    case 'prism-link': {
+    case 'adm-link': {
       const url = info.linkUrl ?? info.srcUrl;
       if (url && isHandoffUrl(url)) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
       else if (info.mediaType === 'video' || info.mediaType === 'audio') await downloadElementVideo(info, tab);
       break;
     }
-    case 'prism-selection':
+    case 'adm-selection':
       if (tabId !== undefined) await collectAndSend(tabId, 'selection', info.frameId);
       break;
-    case 'prism-all-links':
+    case 'adm-all-links':
       if (tabId !== undefined) await collectAndSend(tabId, 'links');
       break;
-    case 'prism-all-images':
+    case 'adm-all-images':
       if (tabId !== undefined) await collectAndSend(tabId, 'images');
       break;
-    case 'prism-all-videos':
+    case 'adm-all-videos':
       if (tabId !== undefined) await collectAndSend(tabId, 'videos');
       break;
   }
@@ -102,7 +102,7 @@ export function initMenus(): void {
       try {
         await handleMenuClick(info, tab);
       } catch (e) {
-        console.warn('[prism] context menu action failed', e);
+        console.warn('[adm] context menu action failed', e);
         showUnreachable(true, (e as Error).message);
       }
     })();

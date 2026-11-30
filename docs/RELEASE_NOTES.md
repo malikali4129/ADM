@@ -1,4 +1,4 @@
-# Prism 1.2.12 — One beam. Many rays.
+# ADM 1.2.12 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
@@ -13,80 +13,80 @@ and video downloads.
   closed, the sidebar says so instead of warning. Check for updates moved to its own group. The
   download list fits the window: narrow columns give way instead of the list sliding sideways
   under a touchpad.
-* **Downloads from itch.io no longer stop partway** ([#199](https://github.com/FortoGraphy/prism-download-manager/issues/199)). Its links expire a minute
-  after the click, and every connection Prism opened later was refused. A link like that is
+* **Downloads from itch.io no longer stop partway** ([#199](https://github.com/FortoGraphy/adm-download-manager/issues/199)). Its links expire a minute
+  after the click, and every connection ADM opened later was refused. A link like that is
   now downloaded in one request, the way a browser does it.
-* **Magnet links open in Prism** ([#197](https://github.com/FortoGraphy/prism-download-manager/issues/197)): Windows lists Prism in "Select an app to open
+* **Magnet links open in ADM** ([#197](https://github.com/FortoGraphy/adm-download-manager/issues/197)): Windows lists ADM in "Select an app to open
   this 'magnet' link" and in Default apps.
-* **A broken yt-dlp from the system is replaced** ([#193](https://github.com/FortoGraphy/prism-download-manager/issues/193)). When the system's yt-dlp
-  doesn't run (Arch's package after a Python update), Prism installs its own copy instead of
+* **A broken yt-dlp from the system is replaced** ([#193](https://github.com/FortoGraphy/adm-download-manager/issues/193)). When the system's yt-dlp
+  doesn't run (Arch's package after a Python update), ADM installs its own copy instead of
   failing on every video.
-* **Subtitles as files** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → Video & streams → Save subtitles as files
+* **Subtitles as files** ([#108](https://github.com/FortoGraphy/adm-download-manager/issues/108)): Settings → Video & streams → Save subtitles as files
   keeps them next to the video as `.srt` or `.vtt`.
-* **One dialog per download** ([#196](https://github.com/FortoGraphy/prism-download-manager/issues/196)): when the same download is handed over twice,
+* **One dialog per download** ([#196](https://github.com/FortoGraphy/adm-download-manager/issues/196)): when the same download is handed over twice,
   the dialog that's open comes forward instead of a second one.
 * **Security.** The video button reads a video's qualities when the pointer rests on it; those
   reads no longer carry your session to sites that lock accounts for it (Instagram, Facebook,
   LinkedIn, Threads, Hotstar, Netflix, Prime Video), and *Never capture on these sites* now
   covers the video button too. Thanks to BiparJoy for the report.
 * **More security fixes**, from reports by Illumye and Vemast:
-  * a small HLS or DASH playlist could make Prism take gigabytes of memory;
+  * a small HLS or DASH playlist could make ADM take gigabytes of memory;
   * a stream's cookies and credentials no longer go to other sites its playlist points to, and
     a video page's cookies stay with that page's site;
-  * an imported settings file can't change the programs Prism runs (the virus scanner, yt-dlp,
+  * an imported settings file can't change the programs ADM runs (the virus scanner, yt-dlp,
     ffmpeg);
-  * the browser helper makes sure it is talking to Prism before it passes anything on;
+  * the browser helper makes sure it is talking to ADM before it passes anything on;
   * a torrent can't write or delete files outside its folder;
   * yt-dlp, ffmpeg and Deno are downloaded over HTTPS only;
   * the site grabber keeps to its limits after a redirect.
 
 ## What's new in 1.2.11
 
-* **What's new shows what's new** ([#189](https://github.com/FortoGraphy/prism-download-manager/issues/189)). After an update, this window still listed
+* **What's new shows what's new** ([#189](https://github.com/FortoGraphy/adm-download-manager/issues/189)). After an update, this window still listed
   the changes of 1.2.0. It now shows the recent ones, with a link to every version's notes.
-* **Sounds no longer play over each other** ([#190](https://github.com/FortoGraphy/prism-download-manager/issues/190)): picking one sound after another
+* **Sounds no longer play over each other** ([#190](https://github.com/FortoGraphy/adm-download-manager/issues/190)): picking one sound after another
   in Settings stops the previous one, and a sound file of your own plays up to 5 seconds.
 * **A video's qualities come up without waiting for ffmpeg**
-  ([#172](https://github.com/FortoGraphy/prism-download-manager/issues/172)). When Prism's ffmpeg download had broken off, the Download video window
+  ([#172](https://github.com/FortoGraphy/adm-download-manager/issues/172)). When ADM's ffmpeg download had broken off, the Download video window
   waited for all of it again before it showed the qualities, which don't need ffmpeg. When the
   window does wait for a tool, it now says which one and how far along it is.
-* **Extract here** ([#56](https://github.com/FortoGraphy/prism-download-manager/issues/56)): the Download complete window of a ZIP file extracts it into
+* **Extract here** ([#56](https://github.com/FortoGraphy/adm-download-manager/issues/56)): the Download complete window of a ZIP file extracts it into
   a new folder next to it and opens it.
-* **Icons for categories** ([#188](https://github.com/FortoGraphy/prism-download-manager/issues/188)): pick one when you add or edit a category.
-* **A progress window only while Prism's window is closed**
-  ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → General → Only while the main window is closed, under Open a
+* **Icons for categories** ([#188](https://github.com/FortoGraphy/adm-download-manager/issues/188)): pick one when you add or edit a category.
+* **A progress window only while ADM's window is closed**
+  ([#108](https://github.com/FortoGraphy/adm-download-manager/issues/108)): Settings → General → Only while the main window is closed, under Open a
   progress window for new downloads.
 * Kani proofs of the video index decoders and the segment table, run weekly. Thanks to Illumye
   (PR #195)!
 
 ## What's new in 1.2.10
 
-* **Prism no longer grows in memory while you browse videos**
-  ([#186](https://github.com/FortoGraphy/prism-download-manager/issues/186)). Resting the pointer on a video makes Prism read its qualities, and Prism
+* **ADM no longer grows in memory while you browse videos**
+  ([#186](https://github.com/FortoGraphy/adm-download-manager/issues/186)). Resting the pointer on a video makes ADM read its qualities, and ADM
   kept every answer it got: up to a few MB a video, for as long as it ran. It now keeps only
   the last few.
 * **The window buttons stay in reach**
-  ([#182](https://github.com/FortoGraphy/prism-download-manager/issues/182)). In a narrow window, or with longer labels such as in French, the toolbar
+  ([#182](https://github.com/FortoGraphy/adm-download-manager/issues/182)). In a narrow window, or with longer labels such as in French, the toolbar
   pushed Close, Maximize and Minimize off the window. Now the buttons that don't fit step aside,
   and so do the texts of the status bar.
 * **How many downloads run at once**
-  ([#112](https://github.com/FortoGraphy/prism-download-manager/issues/112)): Settings → Downloads → Downloads at once. The others wait and start as
+  ([#112](https://github.com/FortoGraphy/adm-download-manager/issues/112)): Settings → Downloads → Downloads at once. The others wait and start as
   downloads finish, queues included. 0 keeps it unlimited, as before.
 * **Your own sounds**
-  ([#67](https://github.com/FortoGraphy/prism-download-manager/issues/67)): Settings → Notifications & sounds → Choose a file… for a download complete,
+  ([#67](https://github.com/FortoGraphy/adm-download-manager/issues/67)): Settings → Notifications & sounds → Choose a file… for a download complete,
   failed or a queue finished. MP3, WAV, OGG, FLAC and M4A work. Thanks to stdarkpha for the
   first take on it (PR #114)!
 * **No dialog for files that have a category**
-  ([#183](https://github.com/FortoGraphy/prism-download-manager/issues/183)): Settings → General → Skip it for files with a category. Videos, music,
+  ([#183](https://github.com/FortoGraphy/adm-download-manager/issues/183)): Settings → General → Skip it for files with a category. Videos, music,
   documents and the like start right away in their category's folder; other files still ask.
-* **Hide the categories** ([#146](https://github.com/FortoGraphy/prism-download-manager/issues/146), [#180](https://github.com/FortoGraphy/prism-download-manager/issues/180)): Settings → Appearance →
+* **Hide the categories** ([#146](https://github.com/FortoGraphy/adm-download-manager/issues/146), [#180](https://github.com/FortoGraphy/adm-download-manager/issues/180)): Settings → Appearance →
   Categories in the sidebar. To save everything into one folder, turn off Sort into category
   folders in Settings → Downloads.
-* **Rename links before downloading them** ([#144](https://github.com/FortoGraphy/prism-download-manager/issues/144)): in the Download links window,
+* **Rename links before downloading them** ([#144](https://github.com/FortoGraphy/adm-download-manager/issues/144)): in the Download links window,
   the pencil next to a name, or a double-click on it.
-* **Move to folder…** ([#163](https://github.com/FortoGraphy/prism-download-manager/issues/163)): moves the selected downloads to another folder at once,
+* **Move to folder…** ([#163](https://github.com/FortoGraphy/adm-download-manager/issues/163)): moves the selected downloads to another folder at once,
   finished files included.
-* **The server's date on a file** ([#116](https://github.com/FortoGraphy/prism-download-manager/issues/116)): Settings → Downloads → Use server
+* **The server's date on a file** ([#116](https://github.com/FortoGraphy/adm-download-manager/issues/116)): Settings → Downloads → Use server
   timestamp gives a downloaded file the date the server reports, instead of the time of the
   download. Thanks to Dragonchan12 (PR #187)!
 * Fuzz targets for the video index and file names, in `fuzz/`. Thanks to Illumye (PR #184)!
@@ -94,28 +94,28 @@ and video downloads.
 ## What's new in 1.2.9
 
 * **Torrents show where their data comes from**
-  ([#176](https://github.com/FortoGraphy/prism-download-manager/issues/176)). The details window
+  ([#176](https://github.com/FortoGraphy/adm-download-manager/issues/176)). The details window
   and the pane below the list now show which pieces of a torrent are in, and the peers it
-  downloads from, each with its speed. A torrent always came from many peers at once; Prism
+  downloads from, each with its speed. A torrent always came from many peers at once; ADM
   showed an empty file map and no connections instead.
 * **Extra trackers for torrents**
-  ([#175](https://github.com/FortoGraphy/prism-download-manager/issues/175)): Settings →
+  ([#175](https://github.com/FortoGraphy/adm-download-manager/issues/175)): Settings →
   Connection → Extra trackers adds your trackers to every torrent next to its own. Private
   torrents keep only theirs.
 * **A click on a checkbox in a list of links ticks it**
-  ([#149](https://github.com/FortoGraphy/prism-download-manager/issues/149)). In Download links,
+  ([#149](https://github.com/FortoGraphy/adm-download-manager/issues/149)). In Download links,
   a video playlist and Site Grabber, only a click next to the box worked.
 * **The window keeps its colours after the computer wakes up**
-  ([#174](https://github.com/FortoGraphy/prism-download-manager/issues/174)). On Windows, the
+  ([#174](https://github.com/FortoGraphy/adm-download-manager/issues/174)). On Windows, the
   background behind the sidebar could switch to the system's light or dark mode instead of
-  Prism's theme.
+  ADM's theme.
 * **Browsers installed as snaps**
-  ([#170](https://github.com/FortoGraphy/prism-download-manager/issues/170)): Brave, Chromium,
-  Opera and Vivaldi from the Snap Store can't reach Prism. Settings → Browser integration now
+  ([#170](https://github.com/FortoGraphy/adm-download-manager/issues/170)): Brave, Chromium,
+  Opera and Vivaldi from the Snap Store can't reach ADM. Settings → Browser integration now
   says so, and which package to install instead, rather than calling them not installed.
   Flatpak browsers get the same note.
 * **Brazilian Portuguese**, thanks to AstralunaProject (PR #178)!
-* **On macOS, Prism uses the Mac's words and keys**: Show in Finder, Get Info, the menu bar and
+* **On macOS, ADM uses the Mac's words and keys**: Show in Finder, Get Info, the menu bar and
   ⌘ shortcuts, with ⌘⌫ to delete and ⌘I for the info. Thanks to katsi14 (PR #161)!
 * A video index with offsets past the end of what a file can hold is now refused (PR #166), and
   SECURITY.md explains how to verify a download (PR #165). Thanks to Illumye!
@@ -123,74 +123,74 @@ and video downloads.
 ## What's new in 1.2.8
 
 * **Security: a site's cookies and password stay with that site**
-  ([GHSA-gxhj-w822-gjmv](https://github.com/FortoGraphy/prism-download-manager/security/advisories/GHSA-gxhj-w822-gjmv)).
-  When a server passed a download on to another server, such as a CDN, Prism's further
+  ([GHSA-gxhj-w822-gjmv](https://github.com/FortoGraphy/adm-download-manager/security/advisories/GHSA-gxhj-w822-gjmv)).
+  When a server passed a download on to another server, such as a CDN, ADM's further
   connections to that server still carried the site's cookies and the user name and password
   you gave it. Now only the site itself gets them. Also fixed: the browser extension no longer
   fills in cookies of normal windows for a download from a private window, a Hugging Face token
   is sent only over https, FTP addresses with line breaks are refused, and a broken MP4 file can
-  no longer crash Prism while it reads a video's index. Thanks to Vemast for the report and the
+  no longer crash ADM while it reads a video's index. Thanks to Vemast for the report and the
   fixes!
 * **Hundreds of finished downloads no longer flood the desktop**
-  ([#153](https://github.com/FortoGraphy/prism-download-manager/issues/153)): at most three
+  ([#153](https://github.com/FortoGraphy/adm-download-manager/issues/153)): at most three
   Download complete windows, and three progress windows, are open at a time. The rest show in
   the list, with a few notifications instead of one each. On Linux a sound plays at most once a
   second.
 * **Pick the video codec you prefer**
-  ([#152](https://github.com/FortoGraphy/prism-download-manager/issues/152)): Settings → Video &
+  ([#152](https://github.com/FortoGraphy/adm-download-manager/issues/152)): Settings → Video &
   streams → Preferred codec. AV1, VP9 or H.264 wins when a video offers several at the same
   quality; the quality itself doesn't change.
 * **Two more languages** for the app, thanks to thuyetbn (PR #157) and EmitterLight (PR #158)!
 * Every file of a release comes with a build provenance attestation, which
-  `gh attestation verify <file> -R FortoGraphy/prism-download-manager` checks, and the release
+  `gh attestation verify <file> -R FortoGraphy/adm-download-manager` checks, and the release
   workflows run pinned versions of their actions. Thanks to Illumye (PRs #147 and #148)!
 
 ## What's new in 1.2.7
 
-* **Security: only Prism's own extension can talk to Prism**
-  ([GHSA-v59w-jfj8-7pf6](https://github.com/FortoGraphy/prism-download-manager/security/advisories/GHSA-v59w-jfj8-7pf6)).
-  The browser helper also let in a Firefox extension with the ID Prism's extension used before
+* **Security: only ADM's own extension can talk to ADM**
+  ([GHSA-v59w-jfj8-7pf6](https://github.com/FortoGraphy/adm-download-manager/security/advisories/GHSA-v59w-jfj8-7pf6)).
+  The browser helper also let in a Firefox extension with the ID ADM's extension used before
   1.1.6, an ID that belongs to someone else on Firefox Add-ons; the `.deb` and `.rpm` packages
-  allowed only that ID. Now only Prism's extensions are let in, and the helper turns away
+  allowed only that ID. Now only ADM's extensions are let in, and the helper turns away
   anyone else even when an old manifest is still around. The helper also no longer tells the
-  extension where Prism keeps its data (the path holds your account name). If you added the
+  extension where ADM keeps its data (the path holds your account name). If you added the
   Firefox extension by hand before 1.1.6, install it from
-  [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/prism-download-manager/) instead.
+  [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/adm-download-manager/) instead.
   Thanks to Illumye for the careful report!
 * **Downloading a part of a video no longer keeps the processor at 100 %**
-  ([#135](https://github.com/FortoGraphy/prism-download-manager/issues/135)). The part is copied
+  ([#135](https://github.com/FortoGraphy/adm-download-manager/issues/135)). The part is copied
   instead of encoded again, so it's also much faster; a video part may start up to a couple of
   seconds earlier, on the nearest keyframe.
 * **Name videos after their artist, channel or date**
-  ([#145](https://github.com/FortoGraphy/prism-download-manager/issues/145)): the name template in
+  ([#145](https://github.com/FortoGraphy/adm-download-manager/issues/145)): the name template in
   Settings → Video & streams understands `%(artist)s`, `%(uploader)s`, `%(channel)s`,
   `%(upload_date)s`, `%(playlist_index)s` and more, and fallbacks like `%(artist,uploader)s`.
   A title with a `/` keeps its whole name.
 * **Make smaller works again with videos that have sound**
-  ([#128](https://github.com/FortoGraphy/prism-download-manager/issues/128)) on recent ffmpeg
+  ([#128](https://github.com/FortoGraphy/adm-download-manager/issues/128)) on recent ffmpeg
   builds. Thanks to burhanbty (PR #133)!
-* **The browser and Prism no longer both download the same file**
-  ([#130](https://github.com/FortoGraphy/prism-download-manager/issues/130),
-  [#98](https://github.com/FortoGraphy/prism-download-manager/issues/98)). The extension now waits
-  long enough for Prism to start, and Prism opens no dialog for a download the browser has
+* **The browser and ADM no longer both download the same file**
+  ([#130](https://github.com/FortoGraphy/adm-download-manager/issues/130),
+  [#98](https://github.com/FortoGraphy/adm-download-manager/issues/98)). The extension now waits
+  long enough for ADM to start, and ADM opens no dialog for a download the browser has
   already taken over.
 * **File types you didn't pick stay in the browser**
-  ([#137](https://github.com/FortoGraphy/prism-download-manager/issues/137)): a server's generic
+  ([#137](https://github.com/FortoGraphy/adm-download-manager/issues/137)): a server's generic
   "binary file" type no longer makes the extension take a file whose type isn't in your list.
 * **The video button** hides in fullscreen, also in embedded players
-  ([#77](https://github.com/FortoGraphy/prism-download-manager/issues/77),
-  [#87](https://github.com/FortoGraphy/prism-download-manager/issues/87),
-  [#110](https://github.com/FortoGraphy/prism-download-manager/issues/110)), has a **×** that
+  ([#77](https://github.com/FortoGraphy/adm-download-manager/issues/77),
+  [#87](https://github.com/FortoGraphy/adm-download-manager/issues/87),
+  [#110](https://github.com/FortoGraphy/adm-download-manager/issues/110)), has a **×** that
   hides it for one video until you reload the page
-  ([#81](https://github.com/FortoGraphy/prism-download-manager/issues/81)), fits its menu into
+  ([#81](https://github.com/FortoGraphy/adm-download-manager/issues/81)), fits its menu into
   small windows, and no longer appears over videos a page keeps hidden
-  ([#66](https://github.com/FortoGraphy/prism-download-manager/issues/66)). Thanks to YosuaPWH
+  ([#66](https://github.com/FortoGraphy/adm-download-manager/issues/66)). Thanks to YosuaPWH
   (PR #103)!
-* **Brave Beta, Dev and Nightly, and Brave Origin's channels** find Prism
-  ([#132](https://github.com/FortoGraphy/prism-download-manager/issues/132)). Thanks to
+* **Brave Beta, Dev and Nightly, and Brave Origin's channels** find ADM
+  ([#132](https://github.com/FortoGraphy/adm-download-manager/issues/132)). Thanks to
   HousseinTlili (PR #139)!
 * **Add URL and Download Links no longer stay above every window**
-  ([#143](https://github.com/FortoGraphy/prism-download-manager/issues/143)) once you've used them,
+  ([#143](https://github.com/FortoGraphy/adm-download-manager/issues/143)) once you've used them,
   so you can copy links from another window.
 * The toolbar fits in every language at narrow widths (thanks to burhanbty, PR #134), and the
   app's copyright line matches its MIT license (thanks to Illumye, PR #125). A security policy
@@ -201,66 +201,66 @@ and video downloads.
 ## What's new in 1.2.6
 
 * **Drag a finished download into another app**
-  ([#48](https://github.com/FortoGraphy/prism-download-manager/issues/48)): grab the file in the
+  ([#48](https://github.com/FortoGraphy/adm-download-manager/issues/48)): grab the file in the
   Download complete window and drop it into a chat, an e-mail or a folder (Windows and macOS).
   Thanks to ibtkir (PR #95)!
 * **Hide the tray icon** in Settings → General or from the tray menu. The window then has a Quit
-  button, and starting Prism again brings the window back. Thanks to karayelxyz (PR #60)!
+  button, and starting ADM again brings the window back. Thanks to karayelxyz (PR #60)!
 * **Windows: the browser extension connects on every computer**
-  ([#111](https://github.com/FortoGraphy/prism-download-manager/issues/111)). Prism's browser
-  helper needed the Visual C++ Redistributable, and without it the extension said "Prism isn't
+  ([#111](https://github.com/FortoGraphy/adm-download-manager/issues/111)). ADM's browser
+  helper needed the Visual C++ Redistributable, and without it the extension said "ADM isn't
   reachable". Thanks to Googlezpay for spotting it, and to alensoji2005 for the detailed report!
 * **Windows: the tray icon can be seen on a light taskbar**
-  ([#118](https://github.com/FortoGraphy/prism-download-manager/issues/118)), and it follows a
+  ([#118](https://github.com/FortoGraphy/adm-download-manager/issues/118)), and it follows a
   switch between light and dark at once.
 * **A queue's stop time runs its finish action**
-  ([#119](https://github.com/FortoGraphy/prism-download-manager/issues/119)): when the stop time
+  ([#119](https://github.com/FortoGraphy/adm-download-manager/issues/119)): when the stop time
   ends a queue, the computer shuts down, sleeps or does whatever the queue is set to, as it does
   when the queue finishes. Stopping a queue by hand still runs nothing.
-* **Files keep their type** ([#121](https://github.com/FortoGraphy/prism-download-manager/issues/121)):
+* **Files keep their type** ([#121](https://github.com/FortoGraphy/adm-download-manager/issues/121)):
   a file the browser named without an extension, like a `.webp` image, gets the extension of
   the type the server sends.
 * **Playlists in 480p and 360p**, and a playlist starts at the preferred quality from Settings.
 * **Windows: the Downloading window keeps its size**
-  ([#102](https://github.com/FortoGraphy/prism-download-manager/issues/102)) as well as its place.
+  ([#102](https://github.com/FortoGraphy/adm-download-manager/issues/102)) as well as its place.
 
 ## What's new in 1.2.5
 
 * **Pausing a big download no longer keeps the disk busy**
-  ([#70](https://github.com/FortoGraphy/prism-download-manager/issues/70)). On Windows, pausing
+  ([#70](https://github.com/FortoGraphy/adm-download-manager/issues/70)). On Windows, pausing
   made the system write zeros over the whole rest of the file: minutes of full disk activity
   for a 10 GB file, with the download stuck between downloading and paused. Pause, Cancel and
   errors now stop at once. Thanks to FarrelF for the precise report!
 * **Finished torrents let go of their files**
-  ([#82](https://github.com/FortoGraphy/prism-download-manager/issues/82)). A finished torrent's
-  files stayed open in Prism, so they couldn't be deleted, and a deleted file came back at the
+  ([#82](https://github.com/FortoGraphy/adm-download-manager/issues/82)). A finished torrent's
+  files stayed open in ADM, so they couldn't be deleted, and a deleted file came back at the
   next start. Torrents finished with an older version are cleaned up too.
 * **Encrypted HLS videos are put together**
-  ([#80](https://github.com/FortoGraphy/prism-download-manager/issues/80)). Some AES-128
-  streams (Gaia, other Brightcove players) encrypt the very start of the video too; Prism now
+  ([#80](https://github.com/FortoGraphy/adm-download-manager/issues/80)). Some AES-128
+  streams (Gaia, other Brightcove players) encrypt the very start of the video too; ADM now
   decrypts it, so the video no longer fails at 100 % with "moov atom not found". Thanks to
   superflyin for the analysis!
 * **Thai and other non-Latin file names stay readable**
-  ([#91](https://github.com/FortoGraphy/prism-download-manager/issues/91)) when a download comes
+  ([#91](https://github.com/FortoGraphy/adm-download-manager/issues/91)) when a download comes
   from Firefox or the server sends the name without encoding it.
 * **Videos from the browser are named after their page**
-  ([#59](https://github.com/FortoGraphy/prism-download-manager/issues/59)), not "1080p.mp4".
+  ([#59](https://github.com/FortoGraphy/adm-download-manager/issues/59)), not "1080p.mp4".
 * **Rename a video before it downloads**: the Download video window has a file name field.
 * **Settings search finds the settings themselves**
-  ([#63](https://github.com/FortoGraphy/prism-download-manager/issues/63)), not only the names
+  ([#63](https://github.com/FortoGraphy/adm-download-manager/issues/63)), not only the names
   of the sections.
 * **Right-click no longer opens the web view's menu**
-  ([#62](https://github.com/FortoGraphy/prism-download-manager/issues/62)) with Back, Save as and
+  ([#62](https://github.com/FortoGraphy/adm-download-manager/issues/62)) with Back, Save as and
   Print. Text fields keep Cut, Copy and Paste.
 * **Windows: the main window keeps its size**
-  ([#53](https://github.com/FortoGraphy/prism-download-manager/issues/53)). It came back a little
+  ([#53](https://github.com/FortoGraphy/adm-download-manager/issues/53)). It came back a little
   taller at every start until it reached under the taskbar; a window that already grew is fitted
   back on the screen. Thanks to karayelxyz for finding the cause (PR #61) and to Eerye!
 * **Windows: dialogs open where you last put them**
-  ([#92](https://github.com/FortoGraphy/prism-download-manager/issues/92)) instead of in the
+  ([#92](https://github.com/FortoGraphy/adm-download-manager/issues/92)) instead of in the
   middle of the screen.
-* **Waterfox** ([#51](https://github.com/FortoGraphy/prism-download-manager/issues/51)) works with
-  the browser extension, and **Chrome Beta, Dev and Canary** on macOS and Linux find Prism.
+* **Waterfox** ([#51](https://github.com/FortoGraphy/adm-download-manager/issues/51)) works with
+  the browser extension, and **Chrome Beta, Dev and Canary** on macOS and Linux find ADM.
   Thanks to vazw (PR #52) and rsmnarts (PR #90)!
 * A paused download whose link expired in the meantime says so and offers *Refresh address*,
   instead of an HTTP error. Thanks to BiparJoy (PR #39)!
@@ -269,59 +269,59 @@ and video downloads.
 
 ## What's new in 1.2.4
 
-* **Linux: Prism's window no longer stops updating when a download finishes**
-  ([#41](https://github.com/FortoGraphy/prism-download-manager/issues/41)). Right when a download
+* **Linux: ADM's window no longer stops updating when a download finishes**
+  ([#41](https://github.com/FortoGraphy/adm-download-manager/issues/41)). Right when a download
   finished or failed, or a queue ended, the window could freeze until it was opened again. Those
-  are the moments Prism plays a sound, which WebKitGTK played inside every open window. On Linux
+  are the moments ADM plays a sound, which WebKitGTK played inside every open window. On Linux
   the sounds now play once, through the system's own player (PipeWire, PulseAudio or ALSA).
 * **No more full disks when putting a video together**
-  ([#49](https://github.com/FortoGraphy/prism-download-manager/issues/49)). Joining a video's
-  picture and sound needs about as much free space again as the downloaded streams. Prism now
+  ([#49](https://github.com/FortoGraphy/adm-download-manager/issues/49)). Joining a video's
+  picture and sound needs about as much free space again as the downloaded streams. ADM now
   checks before it starts and says how much is needed, instead of filling the disk. The
   downloaded streams stay, so *Retry* after making room only puts them together.
 * **A system ffmpeg that doesn't run is replaced**
-  ([#45](https://github.com/FortoGraphy/prism-download-manager/issues/45)). When the ffmpeg on
-  your system is missing or doesn't start, Prism downloads its own before a video download, so
+  ([#45](https://github.com/FortoGraphy/adm-download-manager/issues/45)). When the ffmpeg on
+  your system is missing or doesn't start, ADM downloads its own before a video download, so
   the video doesn't stop at the end with "ffmpeg not found".
 * The bottom corners of the download list are rounded like the rest of the window
-  ([#47](https://github.com/FortoGraphy/prism-download-manager/issues/47)). Thanks to Eerye!
+  ([#47](https://github.com/FortoGraphy/adm-download-manager/issues/47)). Thanks to Eerye!
 
 ## What's new in 1.2.3
 
-* **Simplified Chinese** ([#42](https://github.com/FortoGraphy/prism-download-manager/issues/42)).
-  Prism now speaks 简体中文: it follows your system's language, or pick it in Settings › General ›
+* **Simplified Chinese** ([#42](https://github.com/FortoGraphy/adm-download-manager/issues/42)).
+  ADM now speaks 简体中文: it follows your system's language, or pick it in Settings › General ›
   Language. Thanks to jtyking for asking!
 * **AI models in Tools.** The Hugging Face downloader is now also in the sidebar's *Tools*, next
   to *Convert* and *Make smaller*.
-* **Prism's window on Linux**
-  ([#36](https://github.com/FortoGraphy/prism-download-manager/issues/36),
-  [#41](https://github.com/FortoGraphy/prism-download-manager/issues/41),
-  [#44](https://github.com/FortoGraphy/prism-download-manager/issues/44)): since 1.1.8 the window
+* **ADM's window on Linux**
+  ([#36](https://github.com/FortoGraphy/adm-download-manager/issues/36),
+  [#41](https://github.com/FortoGraphy/adm-download-manager/issues/41),
+  [#44](https://github.com/FortoGraphy/adm-download-manager/issues/44)): since 1.1.8 the window
   could stay empty (KDE Plasma with Intel graphics, Hyprland with AMD, also under XWayland), be
   drawn only in parts, or stop updating, so a finished download still showed as downloading until
-  the window was opened again. Prism no longer chooses WebKit's renderer: WebKitGTK picks it, as
+  the window was opened again. ADM no longer chooses WebKit's renderer: WebKitGTK picks it, as
   in 1.1.7. `WEBKIT_DISABLE_DMABUF_RENDERER` set by you still applies. Thanks to sxdot,
   Reno-Sifana, nckrkllkc and HaixueNiyi for the screenshots, videos and the A/B test!
 * **A queue with nothing to download no longer runs its finishing action**
-  ([#41](https://github.com/FortoGraphy/prism-download-manager/issues/41)). *Run now* on an empty
+  ([#41](https://github.com/FortoGraphy/adm-download-manager/issues/41)). *Run now* on an empty
   queue put the computer to sleep (or shut it down) right away; now it only says that the queue
   has nothing left to download.
 * **Videos with an old yt-dlp on Linux**
-  ([#43](https://github.com/FortoGraphy/prism-download-manager/issues/43)). With a
+  ([#43](https://github.com/FortoGraphy/adm-download-manager/issues/43)). With a
   distribution's yt-dlp installed, every video stopped with "no such option: --js-runtimes".
-  Prism now downloads its own current yt-dlp in that case (YouTube needs it), and without a
+  ADM now downloads its own current yt-dlp in that case (YouTube needs it), and without a
   connection leaves that option out so other sites still work.
 
 ## What's new in 1.2.2
 
 * **Parts of videos download much faster.** *Only a part* had ffmpeg fetch the part over a single
-  connection, which YouTube slows down. Prism now reads the index at the start of the video,
+  connection, which YouTube slows down. ADM now reads the index at the start of the video,
   downloads only the pieces around the part over several connections, and cuts it out on the
   exact frame. A minute of 1080p60 takes about 10 seconds instead of 25–30, and the difference
   grows with 4K and slower connections. A video without such an index (some sites) is cut the
   way it was before.
 * **Updating on Windows no longer stops with an error.** With a browser open, the update could
-  fail to replace the browser helper (`prism-native-host.exe`), which the browser starts again
+  fail to replace the browser helper (`adm-native-host.exe`), which the browser starts again
   right after the installer stops it, and showed *Error opening file for writing*. The installer
   now moves the running helper aside and puts the new one in its place; the old copy is removed
   with the next update.
@@ -331,7 +331,7 @@ and video downloads.
 ## What's new in 1.2.1
 
 * **The Download button next to a video opens the Download video window.** A quality picked in
-  the browser's menu (or with right-click › Download with Prism on a video) now opens Prism's
+  the browser's menu (or with right-click › Download with ADM on a video) now opens ADM's
   *Download video* window with that quality picked, so *Only a part*, the folder and the other
   options are there too. Before, it went to the plain *Download file* window. The window uses the
   browser tab's session, so age-restricted and members' videos work as before. With *Show the
@@ -345,100 +345,100 @@ and video downloads.
     PNG, WebP, MP4, WebM, GIF for short clips, or just the sound of a video as MP3. Several files
     at once can also be packed into a ZIP.
   * **Make smaller** pictures, music and videos to fit Discord (20 MB), e-mail (25 MB), WhatsApp
-    (16 MB) or a size you choose. Before it starts, Prism shows the resulting size, resolution and
+    (16 MB) or a size you choose. Before it starts, ADM shows the resulting size, resolution and
     quality, and says so when a file is too long to look good at that size. The result is checked
     and made again smaller if it came out too big.
-  * The new file is saved next to the original, which stays as it is. Prism uses its own ffmpeg
+  * The new file is saved next to the original, which stays as it is. ADM uses its own ffmpeg
     (downloaded on first use, like for videos).
 * **Just a part of a video.** In the *Download video* window, choose *Only a part* and pick the
-  start and end with the two handles or by typing the times, or click a chapter. Prism downloads
+  start and end with the two handles or by typing the times, or click a chapter. ADM downloads
   only that part, cut exactly, as a video or as MP3.
 * **What's inside a ZIP.** The *Download file* window shows the folders and files in a ZIP before
   you download it, reading only a few kilobytes from its end. One file can be downloaded on its
   own, without the rest of the archive.
 * **Finished downloads show as finished**
-  ([#41](https://github.com/FortoGraphy/prism-download-manager/issues/41)): a download that
+  ([#41](https://github.com/FortoGraphy/adm-download-manager/issues/41)): a download that
   finished while the window was open could still look like it was downloading until the window was
   opened again. Thanks to nckrkllkc for the report!
 * The sidebar fades out at its bottom edge when there's more below (Grabber, Trash).
-* Cancelling a download and deleting its file is quicker: Prism no longer writes the file to disk
+* Cancelling a download and deleting its file is quicker: ADM no longer writes the file to disk
   first.
 * The Chrome Web Store extension (1.1.0) keeps working as it is; nothing to update there.
 
-### Prism 1.1.8
+### ADM 1.1.8
 
-* Lists of links open once ([#37](https://github.com/FortoGraphy/prism-download-manager/issues/37)),
+* Lists of links open once ([#37](https://github.com/FortoGraphy/adm-download-manager/issues/37)),
   Linux: WebKit's previous renderer against empty windows on KDE Plasma and memory given back after
-  long downloads ([#36](https://github.com/FortoGraphy/prism-download-manager/issues/36),
-  [#40](https://github.com/FortoGraphy/prism-download-manager/issues/40)), and *Hide the Dock icon*
-  on the Mac ([#34](https://github.com/FortoGraphy/prism-download-manager/issues/34)).
+  long downloads ([#36](https://github.com/FortoGraphy/adm-download-manager/issues/36),
+  [#40](https://github.com/FortoGraphy/adm-download-manager/issues/40)), and *Hide the Dock icon*
+  on the Mac ([#34](https://github.com/FortoGraphy/adm-download-manager/issues/34)).
 
-### Prism 1.1.7
+### ADM 1.1.7
 
-* AI models from Hugging Face ([#29](https://github.com/FortoGraphy/prism-download-manager/issues/29)),
-  Turkish ([#31](https://github.com/FortoGraphy/prism-download-manager/issues/31)), Linux windows
-  shown on creation ([#30](https://github.com/FortoGraphy/prism-download-manager/issues/30)), and a
+* AI models from Hugging Face ([#29](https://github.com/FortoGraphy/adm-download-manager/issues/29)),
+  Turkish ([#31](https://github.com/FortoGraphy/adm-download-manager/issues/31)), Linux windows
+  shown on creation ([#30](https://github.com/FortoGraphy/adm-download-manager/issues/30)), and a
   window background that matches the theme.
 
-### Prism 1.1.6
+### ADM 1.1.6
 
 * The light theme is fully light on Windows
-  ([#21](https://github.com/FortoGraphy/prism-download-manager/issues/21)); Brave Origin connects on
-  Linux and macOS; VK videos ([#25](https://github.com/FortoGraphy/prism-download-manager/issues/25));
-  YouTube while signed in ([#23](https://github.com/FortoGraphy/prism-download-manager/pull/23)); the
+  ([#21](https://github.com/FortoGraphy/adm-download-manager/issues/21)); Brave Origin connects on
+  Linux and macOS; VK videos ([#25](https://github.com/FortoGraphy/adm-download-manager/issues/25));
+  YouTube while signed in ([#23](https://github.com/FortoGraphy/adm-download-manager/pull/23)); the
   Firefox Add-ons ID.
 
-### Prism 1.1.5
+### ADM 1.1.5
 
 * Links to .torrent files open *Add torrent* instead of failing
-  ([#20](https://github.com/FortoGraphy/prism-download-manager/issues/20)).
+  ([#20](https://github.com/FortoGraphy/adm-download-manager/issues/20)).
 
-### Prism 1.1.4
+### ADM 1.1.4
 
 * The window opens again on Linux
-  ([#18](https://github.com/FortoGraphy/prism-download-manager/issues/18)).
-* Lighter in the tray ([#11](https://github.com/FortoGraphy/prism-download-manager/issues/11)):
-  after a minute there, Prism closes its window to free the web view's memory.
-* Compact view (Settings › Appearance); magnet links and .torrent files open in Prism on Linux;
-  with *Close button hides to the tray* off, the close button quits Prism.
+  ([#18](https://github.com/FortoGraphy/adm-download-manager/issues/18)).
+* Lighter in the tray ([#11](https://github.com/FortoGraphy/adm-download-manager/issues/11)):
+  after a minute there, ADM closes its window to free the web view's memory.
+* Compact view (Settings › Appearance); magnet links and .torrent files open in ADM on Linux;
+  with *Close button hides to the tray* off, the close button quits ADM.
 
-### Prism 1.1.3
+### ADM 1.1.3
 
 * Downloads from sites with a robot check (like softpedia.com) are left to the browser
-  ([#14](https://github.com/FortoGraphy/prism-download-manager/issues/14)), and an error page is
+  ([#14](https://github.com/FortoGraphy/adm-download-manager/issues/14)), and an error page is
   never saved as your file.
 * *Remove downloads whose files were deleted* (Settings › General, off by default).
 
-### Prism 1.1.2
+### ADM 1.1.2
 
 * Arabic (the whole window mirrored right to left) and Indonesian: 8 languages now.
 * Copied links without popups: turn off *Ask before adding copied links* in Settings › General.
 * A fuller torrent window (category, queue, free space) and *Delete with files* asking once.
 
-### Prism 1.1.1
+### ADM 1.1.1
 
-* Czech, German, Spanish, French and Italian, besides English; Prism follows your system's
+* Czech, German, Spanish, French and Italian, besides English; ADM follows your system's
   language (Settings › General › Language).
 * The portable version finds the browser extension again
-  ([#12](https://github.com/FortoGraphy/prism-download-manager/issues/12)); torrents with several
-  files get their own folder; Start minimized and starting with the computer keep Prism in the
+  ([#12](https://github.com/FortoGraphy/adm-download-manager/issues/12)); torrents with several
+  files get their own folder; Start minimized and starting with the computer keep ADM in the
   tray; Zen and Firefox with new profiles connect on Linux; the rpm works with RPM Fusion's ffmpeg
-  ([#10](https://github.com/FortoGraphy/prism-download-manager/issues/10)).
+  ([#10](https://github.com/FortoGraphy/adm-download-manager/issues/10)).
 
 ## Downloads
 
 | Your system | File |
 |---|---|
-| Windows 10 / 11 | `Prism_1.1.7_x64-setup.exe` (recommended) · `Prism_1.1.7_x64_en-US.msi` (all users) · `Prism-1.1.7-windows-x64-portable.zip` |
-| macOS — Apple Silicon | `Prism_1.1.7_aarch64.dmg` |
-| macOS — Intel | `Prism_1.1.7_x64.dmg` |
-| Ubuntu / Debian / Mint | `Prism_1.1.7_amd64.deb` |
-| Fedora / openSUSE | `Prism-1.1.7-1.x86_64.rpm` |
-| Any Linux | `Prism_1.1.7_amd64.AppImage` |
-| Browser extension | [Chrome Web Store](https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl) (Chrome, Edge, Brave, Opera, Vivaldi) · `prism-firefox.zip` (Firefox) |
+| Windows 10 / 11 | `ADM_1.1.7_x64-setup.exe` (recommended) · `ADM_1.1.7_x64_en-US.msi` (all users) · `ADM-1.1.7-windows-x64-portable.zip` |
+| macOS — Apple Silicon | `ADM_1.1.7_aarch64.dmg` |
+| macOS — Intel | `ADM_1.1.7_x64.dmg` |
+| Ubuntu / Debian / Mint | `ADM_1.1.7_amd64.deb` |
+| Fedora / openSUSE | `ADM-1.1.7-1.x86_64.rpm` |
+| Any Linux | `ADM_1.1.7_amd64.AppImage` |
+| Browser extension | [Chrome Web Store](https://chromewebstore.google.com/detail/adm-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl) (Chrome, Edge, Brave, Opera, Vivaldi) · `adm-firefox.zip` (Firefox) |
 
-Step-by-step guides: [installing Prism](https://github.com/FortoGraphy/prism-download-manager/blob/main/docs/guide/installation.md) ·
-[installing the browser extension](https://github.com/FortoGraphy/prism-download-manager/blob/main/docs/guide/browser-extension.md).
+Step-by-step guides: [installing ADM](https://github.com/FortoGraphy/adm-download-manager/blob/main/docs/guide/installation.md) ·
+[installing the browser extension](https://github.com/FortoGraphy/adm-download-manager/blob/main/docs/guide/browser-extension.md).
 Verify downloads with `SHA256SUMS.txt`.
 
 ## What's inside
@@ -446,9 +446,9 @@ Verify downloads with `SHA256SUMS.txt`.
 * **Multi-connection engine** written in Rust: up to 32 connections per file, dynamic
   segmentation (a freed connection splits the largest remaining range), automatic
   detection of server connection limits, writes straight into the final file.
-* **Resume that survives crashes**: pause, quit, lose power — Prism continues where it
+* **Resume that survives crashes**: pause, quit, lose power — ADM continues where it
   stopped and validates the file against the server.
-* **Browser integration**: click a download link and Prism takes over. A *Download video*
+* **Browser integration**: click a download link and ADM takes over. A *Download video*
   button over video players, a popup listing every stream on the page, right-click menus.
 * **Video and audio**: YouTube and every site yt-dlp supports. Choose **MP4 + quality** (up
   to 8K/HDR) or **MP3 only**. Subtitles, chapters, thumbnails, SponsorBlock.
@@ -463,13 +463,13 @@ Verify downloads with `SHA256SUMS.txt`.
 
 * The installers are **not code-signed** (signing certificates are paid):
   * Windows SmartScreen: click **More info → Run anyway**.
-  * macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app` once (or System
+  * macOS: run `xattr -dr com.apple.quarantine /Applications/ADM.app` once (or System
     Settings → Privacy & Security → **Open Anyway**). In-app updates don't need this again.
-* Firefox: Prism isn't in Firefox Add-ons yet. Its extension is loaded by hand, and Firefox
+* Firefox: ADM isn't in Firefox Add-ons yet. Its extension is loaded by hand, and Firefox
   keeps unsigned add-ons only until restart, except in Developer Edition / Nightly / ESR.
 * macOS builds are produced by CI and tested there; feedback from real Macs is very welcome.
 * Flatpak browsers on Linux can't talk to native apps (a browser sandbox limitation) — use
   the deb/rpm version of your browser.
 
-Found a bug? [Open an issue](https://github.com/FortoGraphy/prism-download-manager/issues/new/choose).
-Like Prism? A ⭐ helps a lot.
+Found a bug? [Open an issue](https://github.com/FortoGraphy/adm-download-manager/issues/new/choose).
+Like ADM? A ⭐ helps a lot.

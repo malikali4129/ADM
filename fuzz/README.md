@@ -14,7 +14,7 @@ Run them from this directory. `corpus/` collects the inputs the fuzzer finds int
 
 | Target | What it feeds | What must hold |
 |---|---|---|
-| `video_index` | the start of a video file to `prism_video::index::parse` | no panic, and a part's span is never empty |
+| `video_index` | the start of a video file to `adm_video::index::parse` | no panic, and a part's span is never empty |
 | `file_name` | a `Content-Disposition` header and a URL path to the file-name derivation | the name is never empty, at most 200 bytes, with no `/`, `\`, control character or trailing dot or space |
 
 ## Seeds and dictionaries

@@ -14,7 +14,7 @@ import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 type Change = { icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" };
 
 /**
- * What this version brings (shown once after an update, and from About Prism), then what the
+ * What this version brings (shown once after an update, and from About ADM), then what the
  * version before brought, for people updating from older ones. Titles and bodies are translated
  * where they're shown; `credit` is the contributor's handle.
  */
@@ -32,8 +32,8 @@ const CHANGES: Change[] = [
   },
   {
     icon: "magnet",
-    title: tk("Magnet links open in Prism"),
-    body: tk("Windows now lists Prism for magnet links: pick it once and choose Always."),
+    title: tk("Magnet links open in ADM"),
+    body: tk("Windows now lists ADM for magnet links: pick it once and choose Always."),
   },
   {
     icon: "subtitle",
@@ -77,9 +77,9 @@ export function WhatsNewSheet() {
         <div className="whatsnew__storehead">
           <Icon name="puzzle" size={18} className="text-accent" />
           <div>
-            <b>{t("Add Prism to your browser in one click")}</b>
+            <b>{t("Add ADM to your browser in one click")}</b>
             <div className="t-small text-secondary">
-              {t("From the Chrome Web Store, for Chrome, Edge, Brave, Opera, Vivaldi and Helium. It updates by itself, so there's nothing to reload after a Prism update.")}
+              {t("From the Chrome Web Store, for Chrome, Edge, Brave, Opera, Vivaldi and Helium. It updates by itself, so there's nothing to reload after a ADM update.")}
             </div>
           </div>
         </div>
@@ -89,7 +89,7 @@ export function WhatsNewSheet() {
               <Icon name="check" size={16} strokeWidth={2.4} />
             </span>
             <div>
-              <b>{t("You're all set.")}</b> {t("Your browser runs Prism from the Chrome Web Store.")}
+              <b>{t("You're all set.")}</b> {t("Your browser runs ADM from the Chrome Web Store.")}
             </div>
           </div>
         ) : (
@@ -156,7 +156,7 @@ function ChangeList({ changes }: { changes: Change[] }) {
 }
 
 /**
- * Opens "What's new" once after Prism was updated, when the main window is on screen (not while
+ * Opens "What's new" once after ADM was updated, when the main window is on screen (not while
  * it starts hidden in the tray). A fresh install shows the onboarding instead and only records
  * the version.
  */

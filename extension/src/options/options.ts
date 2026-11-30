@@ -1,5 +1,5 @@
 import { api, sendInternal } from '../shared/api';
-import { prismMark } from '../shared/icons';
+import { admMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
 
@@ -7,7 +7,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const form = $<HTMLFormElement>('form');
 const status = $<HTMLSpanElement>('status');
 
-$('mark').innerHTML = prismMark(40);
+$('mark').innerHTML = admMark(40);
 
 function setStatus(text: string, kind: '' | 'ok' | 'bad' = ''): void {
   status.textContent = text;
@@ -26,8 +26,8 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   if (st) {
     $('source-line').textContent =
       st.settingsSource === 'app'
-        ? `Settings follow the Prism app${st.appVersion ? ` (v${st.appVersion})` : ''}. Saving here overrides them locally.`
-        : 'Using local settings. “Sync from Prism” goes back to the app’s settings.';
+        ? `Settings follow the ADM app${st.appVersion ? ` (v${st.appVersion})` : ''}. Saving here overrides them locally.`
+        : 'Using local settings. “Sync from ADM” goes back to the app’s settings.';
   }
 }
 
@@ -66,12 +66,12 @@ $('reset').addEventListener('click', () => {
 });
 
 $('sync').addEventListener('click', async () => {
-  setStatus('Asking Prism…');
+  setStatus('Asking ADM…');
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'syncSettings' });
   if (r?.ok && r.state) {
     fill(r.state.settings, r.state);
-    setStatus('Settings synced from Prism.', 'ok');
-  } else setStatus(`Couldn’t reach Prism: ${r?.error ?? 'no answer'}. Is the app running?`, 'bad');
+    setStatus('Settings synced from ADM.', 'ok');
+  } else setStatus(`Couldn’t reach ADM: ${r?.error ?? 'no answer'}. Is the app running?`, 'bad');
 });
 
 void load();

@@ -1,5 +1,5 @@
 [package]
-name = "prism-app"
+name = "adm-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ path = "src/main.rs"
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-prism-core = { workspace = true }
-prism-native-host = { path = "../../crates/prism-native-host" }
-prism-torrent = { path = "../../crates/prism-torrent" }
+adm-core = { workspace = true }
+adm-native-host = { path = "../../crates/adm-native-host" }
+adm-torrent = { path = "../../crates/adm-torrent" }
 tauri = { version = "2.12", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-notification = "2.6"

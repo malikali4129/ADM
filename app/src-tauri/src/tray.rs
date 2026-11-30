@@ -1,14 +1,14 @@
 //! System tray icon with a quick menu and live state (idle / downloading / paused).
 
 use crate::i18n::tr;
-use prism_core::manager::Core;
+use adm_core::manager::Core;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
-pub const TRAY_ID: &str = "prism-tray";
+pub const TRAY_ID: &str = "adm-tray";
 
 /// Windows and Linux put the icon in the tray, macOS in the menu bar.
 const HIDE_LABEL: &str = if cfg!(target_os = "macos") {
@@ -218,7 +218,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
                     let _ = app.state::<Core>().update_settings(&serde_json::json!({
                         "general": { "hideTrayIcon": true }
                     }));
-                    // The menu that offered this is gone now: open the window so Prism is not left
+                    // The menu that offered this is gone now: open the window so ADM is not left
                     // running with nothing on screen to click.
                     if !crate::windows::main_is_open(&app) {
                         crate::windows::show_main(&app);

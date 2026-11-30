@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/prism-engine",
-  "crates/prism-core",
-  "crates/prism-native-host",
-  "crates/prism-testserver",
-  "crates/prism-video",
-  "crates/prism-torrent",
+  "crates/adm-engine",
+  "crates/adm-core",
+  "crates/adm-native-host",
+  "crates/adm-testserver",
+  "crates/adm-video",
+  "crates/adm-torrent",
   "app/src-tauri",
 ]
 
@@ -14,7 +14,7 @@ members = [
 version = "1.2.12"
 edition = "2024"
 license = "MIT"
-authors = ["Prism contributors"]
+authors = ["ADM contributors"]
 rust-version = "1.88"
 
 [workspace.dependencies]
@@ -39,9 +39,9 @@ tempfile = "3"
 sha2 = "0.11"
 sha1 = "0.11"
 md-5 = "0.11"
-prism-engine = { path = "crates/prism-engine" }
-prism-core = { path = "crates/prism-core" }
-prism-video = { path = "crates/prism-video" }
+adm-engine = { path = "crates/adm-engine" }
+adm-core = { path = "crates/adm-core" }
+adm-video = { path = "crates/adm-video" }
 
 [profile.release]
 lto = "thin"

@@ -21,9 +21,9 @@ interface UpdateState {
 
 const useUpdate = create<UpdateState>(() => ({ info: null, later: null, phase: "idle", progress: 0 }));
 
-// "Later" lasts until Prism quits, also when the main window is created again after a while in
+// "Later" lasts until ADM quits, also when the main window is created again after a while in
 // the tray (it is closed there to free memory), so it is kept with this run's id.
-const LATER_KEY = "prism.updateLater";
+const LATER_KEY = "adm.updateLater";
 
 function postpone(version: string) {
   useUpdate.setState({ later: version });
@@ -80,7 +80,7 @@ async function install() {
   }
 }
 
-/** "Prism x.y.z is ready — Restart & update" bar above the download list. */
+/** "ADM x.y.z is ready — Restart & update" bar above the download list. */
 export function UpdateBanner() {
   const enabled = useApp((s) => s.settings?.general.checkUpdates ?? true);
   const { info, later, phase, progress } = useUpdate();

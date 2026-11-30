@@ -1,14 +1,14 @@
-//! `invoke` commands exposed to the UI. Thin wrappers over `prism_core::Core`.
+//! `invoke` commands exposed to the UI. Thin wrappers over `adm_core::Core`.
 
 use crate::windows;
-use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
-use prism_core::grabber::GrabberConfig;
-use prism_core::manager::{
+use adm_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
+use adm_core::grabber::GrabberConfig;
+use adm_core::manager::{
     BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, StartMode,
     VideoDecision,
 };
-use prism_core::model::*;
-use prism_core::settings::Settings;
+use adm_core::model::*;
+use adm_core::settings::Settings;
 use serde::Deserialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
@@ -114,10 +114,10 @@ pub async fn batch_from_pattern(core: State<'_, Core>, pattern: String) -> CmdRe
 /// Batch from pasted text / a text file: every URL found becomes an entry.
 #[tauri::command]
 pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<BatchInfo> {
-    let entries: Vec<prism_core::events::BatchEntry> = text
+    let entries: Vec<adm_core::events::BatchEntry> = text
         .split_whitespace()
         .filter(|t| t.contains("://") || t.starts_with("magnet:"))
-        .map(|u| prism_core::events::BatchEntry {
+        .map(|u| adm_core::events::BatchEntry {
             url: u.to_string(),
             ..Default::default()
         })
@@ -177,7 +177,7 @@ pub async fn cancel_video(core: State<'_, Core>, id: String) -> CmdResult<()> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamArgs {
-    stream: prism_core::events::SniffedStream,
+    stream: adm_core::events::SniffedStream,
     page_url: Option<String>,
     title: Option<String>,
 }
@@ -191,23 +191,23 @@ pub async fn add_stream(core: State<'_, Core>, args: StreamArgs) -> CmdResult<Do
 #[tauri::command]
 pub async fn inspect_torrent(
     core: State<'_, Core>,
-    source: prism_torrent::TorrentSource,
-) -> CmdResult<prism_torrent::TorrentMeta> {
+    source: adm_torrent::TorrentSource,
+) -> CmdResult<adm_torrent::TorrentMeta> {
     core.inspect_torrent(source)
         .await
         .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-pub async fn read_torrent_file(path: PathBuf) -> CmdResult<prism_torrent::TorrentSource> {
+pub async fn read_torrent_file(path: PathBuf) -> CmdResult<adm_torrent::TorrentSource> {
     let bytes = tokio::fs::read(&path).await.map_err(err)?;
-    Ok(prism_torrent::TorrentSource::File(bytes))
+    Ok(adm_torrent::TorrentSource::File(bytes))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddTorrentArgs {
-    source: prism_torrent::TorrentSource,
+    source: adm_torrent::TorrentSource,
     name: String,
     size: Option<u64>,
     only_files: Option<Vec<usize>>,
@@ -238,7 +238,7 @@ pub async fn add_torrent(core: State<'_, Core>, args: AddTorrentArgs) -> CmdResu
 pub async fn zip_contents(
     core: State<'_, Core>,
     id: String,
-) -> CmdResult<Vec<prism_core::manager::ZipFile>> {
+) -> CmdResult<Vec<adm_core::manager::ZipFile>> {
     core.zip_contents(&id).await.map_err(err)
 }
 
@@ -268,7 +268,7 @@ pub fn native_material() -> bool {
 }
 
 #[tauri::command]
-pub async fn hf_context(core: State<'_, Core>) -> CmdResult<prism_core::huggingface::Context> {
+pub async fn hf_context(core: State<'_, Core>) -> CmdResult<adm_core::huggingface::Context> {
     Ok(core.hf_context())
 }
 
@@ -277,7 +277,7 @@ pub async fn hf_context(core: State<'_, Core>) -> CmdResult<prism_core::huggingf
 pub async fn hf_repo(
     core: State<'_, Core>,
     input: String,
-) -> CmdResult<prism_core::huggingface::Repo> {
+) -> CmdResult<adm_core::huggingface::Repo> {
     core.hf_repo(&input).await.map_err(err)
 }
 
@@ -285,25 +285,25 @@ pub async fn hf_repo(
 pub async fn hf_search(
     core: State<'_, Core>,
     query: String,
-) -> CmdResult<Vec<prism_core::huggingface::Hit>> {
+) -> CmdResult<Vec<adm_core::huggingface::Hit>> {
     core.hf_search(&query).await.map_err(err)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HfPresentArgs {
-    kind: prism_core::huggingface::RepoKind,
+    kind: adm_core::huggingface::RepoKind,
     id: String,
     sha: String,
     folder: PathBuf,
-    files: Vec<prism_core::huggingface::RepoFile>,
+    files: Vec<adm_core::huggingface::RepoFile>,
 }
 
 #[tauri::command]
 pub async fn hf_present(
     core: State<'_, Core>,
     args: HfPresentArgs,
-) -> CmdResult<prism_core::huggingface::Present> {
+) -> CmdResult<adm_core::huggingface::Present> {
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         core.hf_present(args.kind, &args.id, &args.sha, &args.folder, &args.files)
@@ -315,7 +315,7 @@ pub async fn hf_present(
 #[tauri::command]
 pub async fn hf_add(
     core: State<'_, Core>,
-    args: prism_core::huggingface::AddModel,
+    args: adm_core::huggingface::AddModel,
 ) -> CmdResult<usize> {
     core.hf_add(args).map_err(err)
 }
@@ -327,7 +327,7 @@ pub async fn hf_add(
 pub async fn media_inspect(
     core: State<'_, Core>,
     paths: Vec<PathBuf>,
-) -> CmdResult<Vec<prism_core::media::MediaInfo>> {
+) -> CmdResult<Vec<adm_core::media::MediaInfo>> {
     Ok(core.media_inspect(paths).await)
 }
 
@@ -335,17 +335,17 @@ pub async fn media_inspect(
 #[tauri::command]
 pub fn media_plan(
     core: State<'_, Core>,
-    files: Vec<prism_core::media::MediaInfo>,
+    files: Vec<adm_core::media::MediaInfo>,
     target_bytes: u64,
-) -> Vec<prism_core::media::ShrinkPlan> {
+) -> Vec<adm_core::media::ShrinkPlan> {
     core.media_plan(&files, target_bytes)
 }
 
 #[tauri::command]
 pub async fn media_start(
     core: State<'_, Core>,
-    request: prism_core::media::MediaRequest,
-) -> CmdResult<Vec<prism_core::media::MediaJob>> {
+    request: adm_core::media::MediaRequest,
+) -> CmdResult<Vec<adm_core::media::MediaJob>> {
     core.media_start(request).map_err(err)
 }
 
@@ -355,12 +355,12 @@ pub fn media_cancel(core: State<'_, Core>, id: String) {
 }
 
 #[tauri::command]
-pub fn media_jobs(core: State<'_, Core>) -> Vec<prism_core::media::MediaJob> {
+pub fn media_jobs(core: State<'_, Core>) -> Vec<adm_core::media::MediaJob> {
     core.media_jobs()
 }
 
 #[tauri::command]
-pub fn media_clear(core: State<'_, Core>) -> Vec<prism_core::media::MediaJob> {
+pub fn media_clear(core: State<'_, Core>) -> Vec<adm_core::media::MediaJob> {
     core.media_clear()
 }
 
@@ -483,14 +483,14 @@ pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> Cmd
 pub async fn extract_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
     let path = item.path();
-    if item.status != prism_core::model::Status::Completed
+    if item.status != adm_core::model::Status::Completed
         || !path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
     {
         return Err("not a finished ZIP".into());
     }
-    let dir = tokio::task::spawn_blocking(move || prism_core::unzip::extract_zip(&path))
+    let dir = tokio::task::spawn_blocking(move || adm_core::unzip::extract_zip(&path))
         .await
         .map_err(err)?
         .map_err(|e| format!("{e:#}"))?;
@@ -790,7 +790,7 @@ fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_jso
     status["extensionVersion"] = serde_json::json!(core.extension_version());
     status["extensionInstallType"] = serde_json::json!(core.extension_install_type());
     status["extensionOutdated"] = serde_json::json!(core.extension_outdated());
-    status["appVersion"] = serde_json::json!(prism_core::APP_VERSION);
+    status["appVersion"] = serde_json::json!(adm_core::APP_VERSION);
     status
 }
 
@@ -809,7 +809,7 @@ pub async fn open_browser(browser: String) -> CmdResult<()> {
     crate::integration::open_browser(&browser)
 }
 
-/// Opens Prism's Chrome Web Store page in `browser`, or in the default browser when that one
+/// Opens ADM's Chrome Web Store page in `browser`, or in the default browser when that one
 /// can't be started.
 /// Linux: plays a sound through the system's player (Settings › Sounds' preview); elsewhere the
 /// window plays it itself.
@@ -829,7 +829,7 @@ pub async fn read_sound_file(
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    if !prism_core::settings::SOUND_FILE_EXTENSIONS.contains(&ext.as_str()) {
+    if !adm_core::settings::SOUND_FILE_EXTENSIONS.contains(&ext.as_str()) {
         return Err("not an audio file".into());
     }
     let len = std::fs::metadata(&p).map_err(|e| e.to_string())?.len();
@@ -895,7 +895,7 @@ pub async fn toggle_dropzone(app: AppHandle) -> CmdResult<bool> {
 #[tauri::command]
 pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool> {
     // The main window is created hidden and the UI shows it after its first paint, unless
-    // Prism started in the background (autostart) or "Start minimized" is on: then it stays
+    // ADM started in the background (autostart) or "Start minimized" is on: then it stays
     // in the tray until the user opens it. A main window created again (after it was closed in
     // the tray, see windows::release_main_later) is one the user asked for.
     use std::sync::atomic::Ordering;
@@ -904,8 +904,8 @@ pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool
         || (!background && !core.settings().general.start_minimized))
 }
 
-/// Identifies this run of Prism, so a main window created again after a while in the tray can
-/// keep choices that last until Prism quits (an update postponed with "Later").
+/// Identifies this run of ADM, so a main window created again after a while in the tray can
+/// keep choices that last until ADM quits (an update postponed with "Later").
 #[tauri::command]
 pub fn app_run_id() -> u64 {
     static RUN: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -954,7 +954,7 @@ pub async fn quit_app(app: AppHandle) {
 
 #[tauri::command]
 pub async fn free_space(path: PathBuf) -> CmdResult<Option<u64>> {
-    Ok(prism_core::platform::available_space(&path))
+    Ok(adm_core::platform::available_space(&path))
 }
 
 #[tauri::command]

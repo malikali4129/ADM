@@ -1,5 +1,5 @@
-// Builds prism-native-host and places it where Tauri's `externalBin` expects it:
-// app/src-tauri/binaries/prism-native-host-<target-triple>[.exe]
+// Builds adm-native-host and places it where Tauri's `externalBin` expects it:
+// app/src-tauri/binaries/adm-native-host-<target-triple>[.exe]
 //
 // Usage: node scripts/build-sidecar.mjs [--debug] [--target <triple>]
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ const targetIdx = args.indexOf("--target");
 const hostTriple = execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/host: (\S+)/)[1];
 const triple = targetIdx >= 0 ? args[targetIdx + 1] : process.env.TAURI_ENV_TARGET_TRIPLE || hostTriple;
 
-const cargoArgs = ["build", "-p", "prism-native-host", "--target", triple];
+const cargoArgs = ["build", "-p", "adm-native-host", "--target", triple];
 if (!debug) cargoArgs.push("--release");
 execFileSync("cargo", cargoArgs, { cwd: root, stdio: "inherit" });
 

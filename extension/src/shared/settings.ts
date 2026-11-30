@@ -34,7 +34,7 @@ export const DEFAULT_MIME_TYPES = [
   'application/x-redhat-package-manager',
 ];
 
-/** Same list as `VIDEO_SITES` in crates/prism-core/src/manager/capture.rs (the app sends its copy; test/video-sites.test.ts keeps them equal). */
+/** Same list as `VIDEO_SITES` in crates/adm-core/src/manager/capture.rs (the app sends its copy; test/video-sites.test.ts keeps them equal). */
 export const DEFAULT_VIDEO_SITES = [
   'youtube.com',
   'youtu.be',
@@ -107,7 +107,7 @@ export function normalizeSettings(input: unknown, base: CaptureSettings = DEFAUL
   };
 }
 
-/** Persisted extension state (chrome.storage.local key `prism.state`). */
+/** Persisted extension state (chrome.storage.local key `adm.state`). */
 export interface StoredState {
   settings: CaptureSettings;
   /** Popup toggle: temporarily pause capture (local only). */
@@ -117,7 +117,7 @@ export interface StoredState {
   appVersion?: string;
 }
 
-export const STATE_KEY = 'prism.state';
+export const STATE_KEY = 'adm.state';
 
 export function defaultState(): StoredState {
   return { settings: { ...DEFAULT_SETTINGS }, paused: false, settingsSource: 'app' };

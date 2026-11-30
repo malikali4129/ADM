@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 import { attempt } from "../lib/ui";
 import { handleDrop } from "../lib/drop";
 
-/** Floating drop target: drag links or .torrent files onto the orb. Double-click opens Prism. */
+/** Floating drop target: drag links or .torrent files onto the orb. Double-click opens ADM. */
 export default function DropzoneWindow() {
   const [over, setOver] = useState(false);
   const [flash, setFlash] = useState(false);

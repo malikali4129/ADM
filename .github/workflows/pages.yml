@@ -30,7 +30,7 @@ jobs:
   deploy:
     name: Deploy site/
     # The badge refreshes only in the public repository.
-    if: (github.event_name != 'schedule' && github.event_name != 'workflow_run') || github.repository == 'FortoGraphy/prism-download-manager'
+    if: (github.event_name != 'schedule' && github.event_name != 'workflow_run') || github.repository == 'FortoGraphy/adm-download-manager'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -52,7 +52,7 @@ jobs:
           badge() { # file label message color
             printf '{"schemaVersion":1,"label":"%s","message":"%s","color":"%s","cacheSeconds":300}\n' "$2" "$3" "$4" > "site/$1"
           }
-          keep() { curl -fsS "https://prismdl.site/$1" -o "site/$1" || true; }
+          keep() { curl -fsS "https://admdl.site/$1" -o "site/$1" || true; }
 
           # Latest release, as shields.io's github/v/release showed it.
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName) || tag=""

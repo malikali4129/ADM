@@ -1,4 +1,4 @@
-//! Prism desktop shell (Tauri 2).
+//! ADM desktop shell (Tauri 2).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,9 +11,9 @@ mod tray;
 mod updates;
 mod windows;
 
-use prism_core::events::{CaptureSource, CoreEvent};
-use prism_core::manager::{Core, CoreOptions, NewItem};
-use prism_core::settings::Settings;
+use adm_core::events::{CaptureSource, CoreEvent};
+use adm_core::manager::{Core, CoreOptions, NewItem};
+use adm_core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
@@ -23,7 +23,7 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
 fn main() {
-    // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
+    // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). ADM 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A
     // WEBKIT_DISABLE_DMABUF_RENDERER set by the user still applies, as for any WebKitGTK app.
@@ -34,9 +34,9 @@ fn main() {
         .any(|a| a == "--background" || a == "--minimized");
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
     let _log_guard = init_logging();
-    match prism_core::platform::desktop_session() {
-        Some(session) => tracing::info!(%session, "ADM {} starting", prism_core::APP_VERSION),
-        None => tracing::info!("ADM {} starting", prism_core::APP_VERSION),
+    match adm_core::platform::desktop_session() {
+        Some(session) => tracing::info!(%session, "ADM {} starting", adm_core::APP_VERSION),
+        None => tracing::info!("ADM {} starting", adm_core::APP_VERSION),
     }
     // Release builds have no console: make sure a panic always reaches the log file.
     let default_hook = std::panic::take_hook();
@@ -69,7 +69,7 @@ fn main() {
         .plugin({
             use tauri_plugin_window_state::StateFlags;
             // Position, size and maximized only: restoring "visible" would show the main window
-            // at login or with Start minimized whenever it was open when Prism last quit, and
+            // at login or with Start minimized whenever it was open when ADM last quit, and
             // "decorated" would put back a frame an older version saved (#79).
             let mut state = tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS)
@@ -88,7 +88,7 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
-                .map_err(|e| format!("Prism failed to start: {e:#}"))?;
+                .map_err(|e| format!("ADM failed to start: {e:#}"))?;
             app.manage(core.clone());
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
@@ -99,7 +99,7 @@ fn main() {
             if let Some(main) = app.get_webview_window("main") {
                 apply_window_material(&main, &settings);
                 windows::restore_main(&handle, &main);
-                // Without a tray icon the window is the only way back to Prism, so it opens.
+                // Without a tray icon the window is the only way back to ADM, so it opens.
                 let show = settings.general.hide_tray_icon
                     || (!background && !settings.general.start_minimized);
                 if show && windows::SHOW_ON_CREATE {
@@ -149,7 +149,7 @@ fn main() {
         })
         .on_window_event(|window, event| {
             // The main window's theme changed (Windows switched between light and dark, or
-            // Prism's theme now follows it): the Mica behind it switches too (it was picked only
+            // ADM's theme now follows it): the Mica behind it switches too (it was picked only
             // when the window opened).
             if window.label() == "main"
                 && let WindowEvent::ThemeChanged(_) = event
@@ -167,8 +167,8 @@ fn main() {
                     windows::update_dock(window.app_handle(), false);
                     windows::release_main_later(window.app_handle());
                 } else {
-                    // "Close button hides to the tray" is off: the close button quits Prism (it
-                    // used to close just the window and leave Prism running with no way back).
+                    // "Close button hides to the tray" is off: the close button quits ADM (it
+                    // used to close just the window and leave ADM running with no way back).
                     let app = window.app_handle().clone();
                     tauri::async_runtime::spawn(async move { quit(&app).await });
                 }
@@ -282,17 +282,17 @@ fn main() {
             updates::install_update,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Prism");
+        .expect("error while building ADM");
 
     app.run(|app, event| {
-        // Prism lives in the tray: closing the last window must not exit.
+        // ADM lives in the tray: closing the last window must not exit.
         if let RunEvent::ExitRequested { api, code, .. } = &event
             && code.is_none()
             && !QUITTING.load(Ordering::SeqCst)
         {
             api.prevent_exit();
         }
-        // macOS: clicking the Dock icon (or `open -a Prism`) brings back the hidden main window.
+        // macOS: clicking the Dock icon (or `open -a ADM`) brings back the hidden main window.
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { .. } = &event {
             windows::show_main(app);
@@ -301,7 +301,7 @@ fn main() {
     });
 }
 
-/// macOS app menu: the standard menu plus "Show Prism" (⌘0), so the main window can always be
+/// macOS app menu: the standard menu plus "Show ADM" (⌘0), so the main window can always be
 /// reached even when the menu-bar icon is hidden.
 #[cfg(target_os = "macos")]
 fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
@@ -310,7 +310,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
     if let Some(first) = menu.items()?.into_iter().next()
         && let Some(sub) = first.as_submenu()
     {
-        let show = MenuItem::with_id(app, "show-main", "Show Prism", true, Some("CmdOrCtrl+0"))?;
+        let show = MenuItem::with_id(app, "show-main", "Show ADM", true, Some("CmdOrCtrl+0"))?;
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
     }
@@ -387,21 +387,21 @@ fn windows_build() -> Option<u32> {
 /// Dark or light Mica behind the window. With the theme following the system, it follows what
 /// Windows uses (#21: a light Windows used to get the dark Mica under the light theme).
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn mica_dark(theme: prism_core::settings::Theme, system: Option<tauri::Theme>) -> bool {
+fn mica_dark(theme: adm_core::settings::Theme, system: Option<tauri::Theme>) -> bool {
     match theme {
-        prism_core::settings::Theme::Light => false,
-        prism_core::settings::Theme::Dark => true,
-        prism_core::settings::Theme::System => !matches!(system, Some(tauri::Theme::Light)),
+        adm_core::settings::Theme::Light => false,
+        adm_core::settings::Theme::Dark => true,
+        adm_core::settings::Theme::System => !matches!(system, Some(tauri::Theme::Light)),
     }
 }
 
-/// The theme a window is told to keep: Prism's own, or none to follow the system.
+/// The theme a window is told to keep: ADM's own, or none to follow the system.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
+fn window_theme(theme: adm_core::settings::Theme) -> Option<tauri::Theme> {
     match theme {
-        prism_core::settings::Theme::Light => Some(tauri::Theme::Light),
-        prism_core::settings::Theme::Dark => Some(tauri::Theme::Dark),
-        prism_core::settings::Theme::System => None,
+        adm_core::settings::Theme::Light => Some(tauri::Theme::Light),
+        adm_core::settings::Theme::Dark => Some(tauri::Theme::Dark),
+        adm_core::settings::Theme::System => None,
     }
 }
 
@@ -424,9 +424,9 @@ pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Se
                 );
             }
         }
-        // The window keeps Prism's theme. Left to follow Windows, it took the system's back on
+        // The window keeps ADM's theme. Left to follow Windows, it took the system's back on
         // every settings broadcast (one comes after waking from sleep), which turned the Mica
-        // light under Prism's dark theme, or dark under the light one (#174).
+        // light under ADM's dark theme, or dark under the light one (#174).
         let _ = window.set_theme(window_theme(settings.appearance.theme));
         if settings.appearance.window_material {
             let dark = mica_dark(settings.appearance.theme, window.theme().ok());
@@ -467,7 +467,7 @@ fn open_targets(argv: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Linux desktops may hand a file over as a `file://` URL (the launcher's `Exec=prism %U`).
+/// Linux desktops may hand a file over as a `file://` URL (the launcher's `Exec=adm %U`).
 fn local_path(arg: &str) -> Option<String> {
     if !arg.starts_with("file://") {
         return None;
@@ -496,7 +496,7 @@ fn handle_args(app: &AppHandle, argv: &[String]) {
 }
 
 /// Linux (#40): glibc gives threads that allocate their own memory arenas, and memory freed in
-/// them rarely goes back to the system, so a download with 32 connections left Prism holding a
+/// them rarely goes back to the system, so a download with 32 connections left ADM holding a
 /// few times what it used. Two arenas are plenty (measured: same speed, half the peak).
 fn limit_malloc_arenas() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -560,8 +560,8 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
 }
 
 /// A file of a Hugging Face model downloading in its queue (no window per file).
-fn in_model_queue(item: &prism_core::model::DownloadItem) -> bool {
-    item.queue_id.as_deref() == Some(prism_core::huggingface::QUEUE_ID)
+fn in_model_queue(item: &adm_core::model::DownloadItem) -> bool {
+    item.queue_id.as_deref() == Some(adm_core::huggingface::QUEUE_ID)
 }
 
 /// At most this many completion dialogs, and as many progress windows, are open at once. Site
@@ -626,7 +626,7 @@ fn maybe_open_progress_window(
     app: &AppHandle,
     settings: &Settings,
     opened_progress: &mut std::collections::HashSet<String>,
-    item: &prism_core::model::DownloadItem,
+    item: &adm_core::model::DownloadItem,
 ) {
     if item.status.is_active() {
         if settings.general.show_download_pill && !in_model_queue(item) {
@@ -646,7 +646,7 @@ fn maybe_open_progress_window(
             }
         }
     } else if opened_progress.remove(&item.id)
-        && item.status == prism_core::model::Status::Completed
+        && item.status == adm_core::model::Status::Completed
     {
         // The completion dialog takes over; no reason to leave the popup open too.
         windows::close_progress(app, &item.id);
@@ -746,8 +746,8 @@ fn side_effects(
             }
         }
         CoreEvent::MediaJob(job) => {
-            // A long conversion that finished while nobody was looking at Prism.
-            use prism_core::media::{JobState, MediaOp};
+            // A long conversion that finished while nobody was looking at ADM.
+            use adm_core::media::{JobState, MediaOp};
             let took = job.finished_at.zip(job.started_at).map(|(b, a)| b - a);
             let looking = app
                 .webview_windows()
@@ -818,7 +818,7 @@ fn side_effects(
             } else {
                 let entries = urls
                     .iter()
-                    .map(|u| prism_core::events::BatchEntry {
+                    .map(|u| adm_core::events::BatchEntry {
                         url: u.clone(),
                         ..Default::default()
                     })
@@ -857,7 +857,7 @@ fn side_effects(
 
 fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::{EnvFilter, fmt, prelude::*};
-    let dir = prism_core::paths::logs_dir();
+    let dir = adm_core::paths::logs_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let appender = tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
@@ -869,7 +869,7 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let (writer, guard) = tracing_appender::non_blocking(appender);
     let filter = EnvFilter::try_from_env("ADM_LOG").unwrap_or_else(|_| {
         EnvFilter::new(
-            "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn",
+            "info,adm_core=info,adm_engine=info,hyper=warn,reqwest=warn,librqbit=warn",
         )
     });
     tracing_subscriber::registry()
@@ -883,7 +883,7 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
 #[cfg(test)]
 mod tests {
     use super::{Burst, mica_dark, open_targets};
-    use prism_core::settings::Theme;
+    use adm_core::settings::Theme;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -912,7 +912,7 @@ mod tests {
     }
 
     fn args(list: &[&str]) -> Vec<String> {
-        std::iter::once("prism")
+        std::iter::once("adm")
             .chain(list.iter().copied())
             .map(String::from)
             .collect()

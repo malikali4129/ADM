@@ -65,7 +65,7 @@ function Welcome() {
     <div className="onboard__hero">
       <BrandTile size={84} />
       <h1>
-        {t("Ali Download Manager.")} <span className="prism-text">{t("Full speed.")}</span>
+        {t("Ali Download Manager.")} <span className="adm-text">{t("Full speed.")}</span>
       </h1>
       <p>{t("ADM splits every download into parallel segments, resumes where it stopped and grabs videos from the pages you visit. Three quick steps and you are ready.")}</p>
     </div>

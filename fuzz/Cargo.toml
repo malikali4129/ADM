@@ -1,5 +1,5 @@
 [package]
-name = "prism-fuzz"
+name = "adm-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -9,8 +9,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-prism-engine = { path = "../crates/prism-engine" }
-prism-video = { path = "../crates/prism-video" }
+adm-engine = { path = "../crates/adm-engine" }
+adm-video = { path = "../crates/adm-video" }
 
 # Its own workspace: the targets build with nightly and sanitizers, apart from the app.
 [workspace]

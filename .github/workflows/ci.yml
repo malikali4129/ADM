@@ -45,7 +45,7 @@ jobs:
         with:
           node-version: 24
       - name: Rust tests (engine, core, video, torrent, native host)
-        run: cargo test --workspace --exclude prism-app
+        run: cargo test --workspace --exclude adm-app
       - name: Frontend deps
         run: |
           npm ci --prefix app

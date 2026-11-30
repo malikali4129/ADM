@@ -2,7 +2,7 @@
 //!
 //! Every window loads the same SPA; the hash route (`#/capture/<id>`) selects the view.
 
-use prism_core::manager::Core;
+use adm_core::manager::Core;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -377,7 +377,7 @@ pub fn toggle_dropzone(app: &AppHandle) -> tauri::Result<bool> {
 }
 
 /// How long the main window waits hidden in the tray before it is closed to free its web view's
-/// memory (#11: WebView2 keeps 100+ MB that downloads don't need). Opening Prism creates a new
+/// memory (#11: WebView2 keeps 100+ MB that downloads don't need). Opening ADM creates a new
 /// one; a quick close and reopen keeps the same window.
 #[cfg(not(target_os = "macos"))]
 const RELEASE_HIDDEN_MAIN_AFTER: Duration = Duration::from_secs(60);
@@ -385,7 +385,7 @@ const RELEASE_HIDDEN_MAIN_AFTER: Duration = Duration::from_secs(60);
 /// Set once the user opens the main window, so a newly created one shows itself after its first
 /// paint (see `commands::main_window_starts_visible`).
 pub static MAIN_WANTED: AtomicBool = AtomicBool::new(false);
-/// A new main window is on its way; another "Open Prism" meanwhile has nothing to do.
+/// A new main window is on its way; another "Open ADM" meanwhile has nothing to do.
 static CREATING_MAIN: AtomicBool = AtomicBool::new(false);
 /// Counts trips to the tray and reopenings: only the latest trip's timer may close the window.
 #[cfg(not(target_os = "macos"))]
@@ -616,7 +616,7 @@ fn create_main(app: &AppHandle) {
 #[cfg(target_os = "macos")]
 static DOCK_HIDDEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// macOS (#34): with "Hide the Dock icon" on, Prism has no Dock icon while it waits in the menu
+/// macOS (#34): with "Hide the Dock icon" on, ADM has no Dock icon while it waits in the menu
 /// bar; while the main window is open the icon is there, so Cmd+Tab and the menu bar work.
 pub fn update_dock(app: &AppHandle, main_open: bool) {
     #[cfg(target_os = "macos")]
@@ -648,7 +648,7 @@ pub fn main_is_open(app: &AppHandle) -> bool {
         .is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
-/// The main window went to the tray, or Prism started there: after a while the hidden window is
+/// The main window went to the tray, or ADM started there: after a while the hidden window is
 /// closed to free its memory (#11), and `show_main` creates it again. macOS keeps it.
 pub fn release_main_later(app: &AppHandle) {
     #[cfg(not(target_os = "macos"))]

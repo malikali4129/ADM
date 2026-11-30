@@ -1,5 +1,5 @@
-// Types mirroring prism-core (serde camelCase). Keep in sync with
-// crates/prism-core/src/{model,settings,events}.rs.
+// Types mirroring adm-core (serde camelCase). Keep in sync with
+// crates/adm-core/src/{model,settings,events}.rs.
 
 export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent";
 export type Status =
@@ -26,7 +26,7 @@ export interface MediaInfo {
   section?: VideoSection | null;
 }
 
-/** A part of a video, in seconds from its start (`prism_video::Section`). */
+/** A part of a video, in seconds from its start (`adm_video::Section`). */
 export interface VideoSection {
   start: number;
   end: number;
@@ -202,7 +202,7 @@ export interface Settings {
     launchAtStartup: boolean;
     startMinimized: boolean;
     closeToTray: boolean;
-    /** No icon in the notification area; starting Prism again brings the window back. */
+    /** No icon in the notification area; starting ADM again brings the window back. */
     hideTrayIcon: boolean;
     showCaptureDialog: boolean;
     skipDialogForCategorized: boolean;
@@ -218,7 +218,7 @@ export interface Settings {
     language: string;
     /** Finished downloads whose file was deleted from the computer leave the list. */
     removeDeletedFiles: boolean;
-    /** macOS: no Dock icon while Prism waits in the menu bar. */
+    /** macOS: no Dock icon while ADM waits in the menu bar. */
     hideDockIcon: boolean;
   };
   appearance: {
@@ -286,7 +286,7 @@ export interface Settings {
     volume: number;
     /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
     completeSound: string;
-    /** Sound files of one's own ("" = Prism's sound). */
+    /** Sound files of one's own ("" = ADM's sound). */
     customComplete: string;
     customFailed: string;
     customQueue: string;
@@ -305,7 +305,7 @@ export interface Settings {
     ffmpegPath: string;
     autoUpdate: boolean;
     preferredHeight: number;
-    /** "av1", "vp9", "h264", or "" for Prism's usual order (#152). */
+    /** "av1", "vp9", "h264", or "" for ADM's usual order (#152). */
     preferredCodec?: string;
     container: string;
     audioFormat: string;
@@ -370,7 +370,7 @@ export interface ZipFile {
   /** Unpacked size. */
   size: number;
   encrypted: boolean;
-  /** Prism can download just this file (stored or deflated, not encrypted). */
+  /** ADM can download just this file (stored or deflated, not encrypted). */
   extractable: boolean;
 }
 
