@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /demo/app/
+
+Sitemap: https://malikali4129.github.io/adm/sitemap.xml
