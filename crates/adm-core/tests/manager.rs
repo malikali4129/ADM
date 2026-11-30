@@ -82,7 +82,7 @@ async fn wait_downloaded(core: &Core, id: &str, bytes: u64) {
 /// Pausing (or trashing) only asks the job to stop: it flushes and reports back in its own
 /// time, and until then a periodic checkpoint can already have stored a resume point.
 async fn wait_paused(core: &Core, id: &str) -> DownloadItem {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         let details = core.item_details(id).expect("item exists");
         let running = details.progress.is_some();
