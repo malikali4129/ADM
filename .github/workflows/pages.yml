@@ -30,7 +30,7 @@ jobs:
   deploy:
     name: Deploy site/
     # The badge refreshes only in the public repository.
-    if: (github.event_name != 'schedule' && github.event_name != 'workflow_run') || github.repository == 'malikali4129/adm'
+    if: (github.event_name != 'schedule' && github.event_name != 'workflow_run') || github.repository == 'malikali4129/ADM'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -40,8 +40,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-        with:
-          enablement: true
       - name: Drop build-only files
         run: rm -rf site/tools
       - name: Data for the README badges
