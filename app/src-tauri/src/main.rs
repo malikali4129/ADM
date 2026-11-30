@@ -629,10 +629,11 @@ fn maybe_open_progress_window(
     item: &adm_core::model::DownloadItem,
 ) {
     if item.status.is_active() {
-        if settings.general.show_download_pill && !in_model_queue(item) {
-            if let Err(e) = windows::open_pill(app) {
-                tracing::error!("could not open the download pill: {e}");
-            }
+        if settings.general.show_download_pill
+            && !in_model_queue(item)
+            && let Err(e) = windows::open_pill(app)
+        {
+            tracing::error!("could not open the download pill: {e}");
         }
         if settings.general.show_progress_window
             && !(settings.general.progress_window_in_background_only && main_in_view(app))
