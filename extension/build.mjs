@@ -10,21 +10,31 @@ import { crc32, deflateRawSync } from 'node:zlib';
 const root = dirname(fileURLToPath(import.meta.url));
 const dev = process.argv.includes('--dev');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const PUBLIC_KEY = readFileSync(join(root, 'keys', 'public-key.txt'), 'utf8').trim();
+const PUBLIC_KEY = readFileSync(
+  join(root, 'keys', dev ? 'dev-public-key.txt' : 'public-key.txt'),
+  'utf8',
+).trim();
 
-export const CHROME_EXTENSION_ID = 'mmcdeiglkbfbicdjboocmhehodogilfl';
-export const GECKO_ID = 'adm@alidownloadmanager.app';
+export const CHROME_EXTENSION_ID = dev
+  ? 'kfnkpfppfikbahbafdhbjhplpgoclpoj'
+  : 'mmcdeiglkbfbicdjboocmhehodogilfl';
+export const GECKO_ID = dev ? 'adm-dev@alidownloadmanager.app' : 'adm@alidownloadmanager.app';
+const NATIVE_HOST_NAME = dev ? 'dev.adm.host.dev' : 'dev.adm.host';
 
 const description = 'Hand downloads, videos and links to ADM (Ali Download Manager).';
 const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' };
 const common = {
   manifest_version: 3,
-  name: 'ADM — Ali Download Manager',
-  short_name: 'ADM',
+  name: dev ? 'ADM Dev — Ali Download Manager' : 'ADM — Ali Download Manager',
+  short_name: dev ? 'ADM Dev' : 'ADM',
   version: pkg.version,
   description,
   icons,
-  action: { default_popup: 'popup.html', default_title: 'ADM', default_icon: { 16: icons[16], 32: icons[32] } },
+  action: {
+    default_popup: 'popup.html',
+    default_title: dev ? 'ADM Dev' : 'ADM',
+    default_icon: { 16: icons[16], 32: icons[32] },
+  },
   options_ui: { page: 'options.html', open_in_tab: true },
   host_permissions: ['<all_urls>'],
   content_scripts: [{ matches: ['<all_urls>'], js: ['content.js'], run_at: 'document_start', all_frames: true }],
@@ -133,7 +143,8 @@ function zipDir(dir, outFile) {
 // ---- build ---------------------------------------------------------------------
 const outRoot = join(root, 'build');
 for (const target of ['chromium', 'firefox']) {
-  const out = join(outRoot, target);
+  const outName = dev ? `${target}-dev` : target;
+  const out = join(outRoot, outName);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   await build({
@@ -145,13 +156,17 @@ for (const target of ['chromium', 'firefox']) {
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
     legalComments: 'none',
-    define: { __TARGET__: JSON.stringify(target) },
+    define: {
+      __TARGET__: JSON.stringify(target),
+      __NATIVE_HOST_NAME__: JSON.stringify(NATIVE_HOST_NAME),
+    },
     logLevel: 'warning',
     charset: 'utf8',
   });
   for (const [dst, src] of Object.entries(statics)) copyFileSync(join(root, src), join(out, dst));
   copyDir(join(root, 'static', 'icons'), join(out, 'icons'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifests[target], null, 2) + '\n');
-  zipDir(out, join(outRoot, `adm-${target}.zip`));
-  console.log(`built ${relative(root, out)} + build/adm-${target}.zip`);
+  const zipName = `adm-${outName}.zip`;
+  zipDir(out, join(outRoot, zipName));
+  console.log(`built ${relative(root, out)} + build/${zipName}`);
 }

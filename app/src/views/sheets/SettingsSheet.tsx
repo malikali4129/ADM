@@ -6,7 +6,7 @@ import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
-import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
+import { api, inTauri, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatDate } from "../../lib/format";
 import { LANGUAGES, t, tk } from "../../lib/i18n";
@@ -222,6 +222,68 @@ const Toggle = ({ title, hint, value, onChange }: { title: string; hint?: string
   </Row>
 );
 
+function NotchPlacement({ s }: { s: Settings }) {
+  const [monitors, setMonitors] = useState<{ label: string; value: string }[]>([]);
+  useEffect(() => {
+    if (!inTauri) return;
+    let alive = true;
+    void import("@tauri-apps/api/window")
+      .then(({ availableMonitors }) => availableMonitors())
+      .then((list) => {
+        if (!alive) return;
+        setMonitors(
+          list.map((m, i) => ({
+            value: String(i),
+            label: `${t("Monitor {n}", { n: i + 1 })} (${m.size.width}×${m.size.height})`,
+          })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const monitorOptions = [
+    { value: "", label: t("Primary monitor") },
+    { value: "main-window", label: t("Same monitor as ADM") },
+    ...monitors,
+  ];
+  const currentMonitor = s.general.downloadPillMonitor || "";
+  if (currentMonitor && !monitorOptions.some((o) => o.value === currentMonitor)) {
+    const idx = Number(currentMonitor);
+    monitorOptions.push({
+      value: currentMonitor,
+      label: Number.isInteger(idx) ? t("Monitor {n}", { n: idx + 1 }) : currentMonitor,
+    });
+  }
+
+  return (
+    <>
+      <Row title={t("Notch position")}>
+        <Select
+          label={t("Notch position")}
+          value={s.general.downloadPillPosition ?? "top-center"}
+          onChange={(v) => save({ general: { downloadPillPosition: v } })}
+          options={[
+            { value: "top-left", label: t("Top left") },
+            { value: "top-center", label: t("Top center") },
+            { value: "top-right", label: t("Top right") },
+          ]}
+        />
+      </Row>
+      <Row title={t("Notch monitor")}>
+        <Select
+          label={t("Notch monitor")}
+          value={currentMonitor}
+          onChange={(v) => save({ general: { downloadPillMonitor: v } })}
+          options={monitorOptions}
+        />
+      </Row>
+    </>
+  );
+}
+
 function SectionBody({ id, s }: { id: string; s: Settings }) {
   switch (id) {
     case "general": {
@@ -278,6 +340,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
             <Toggle title={t("Show top download pill")} hint={t("OLED black floating pill at the top of the screen when a download starts; hover to expand")} value={s.general.showDownloadPill} onChange={(v) => save({ general: { showDownloadPill: v } })} />
+            {s.general.showDownloadPill && <NotchPlacement s={s} />}
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
             {s.general.showProgressWindow && (
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />

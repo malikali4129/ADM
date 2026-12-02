@@ -21,6 +21,7 @@ required-features = ["host"]
 # `default-features = false`.
 default = ["host"]
 host = ["dep:ureq", "dep:sha2", "dep:getrandom"]
+dev-profile = []
 
 [dependencies]
 serde = { workspace = true }

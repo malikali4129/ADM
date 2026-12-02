@@ -131,8 +131,9 @@ fn ipc_json_challenge(port: u16) -> String {
 }
 
 fn spawn_host(data_dir: &Path, app_path: &Path) -> Child {
+    let origin = format!("chrome-extension://{}/", adm_native_host::CHROME_EXTENSION_ID);
     Command::new(env!("CARGO_BIN_EXE_adm-native-host"))
-        .arg("chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/")
+        .arg(origin)
         .arg("--parent-window=0")
         .env("ADM_DATA_DIR", data_dir)
         .env("ADM_APP_PATH", app_path)
@@ -367,11 +368,9 @@ fn only_adms_extension_is_served() {
         &[ff_manifest, adm_native_host::FIREFOX_EXTENSION_ID],
         None
     ));
+    let chrome_origin = format!("chrome-extension://{}/", adm_native_host::CHROME_EXTENSION_ID);
     assert!(answers_for(
-        &[
-            "chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/",
-            "--parent-window=0"
-        ],
+        &[&chrome_origin, "--parent-window=0"],
         None
     ));
     assert!(!answers_for(&[ff_manifest, "adm@adm.dev"], None));

@@ -79,16 +79,26 @@ export default function PillWindow() {
       <div className="pill-stage">
         <motion.div
           className={`adm-pill${expanded ? " is-expanded" : ""}${isCompleted ? " is-done" : ""}`}
-          initial={{ opacity: 0, y: 28, scale: 0.94, width: 324, borderRadius: 20 }}
+          initial={{
+            opacity: 0,
+            y: -14,
+            width: 320,
+            borderTopLeftRadius: 0,
+            borderTopRightRadius: 0,
+            borderBottomLeftRadius: 18,
+            borderBottomRightRadius: 18,
+          }}
           animate={
             closing
-              ? { opacity: 0, y: -16, scale: 0.92 }
+              ? { opacity: 0, y: -18 }
               : {
                   opacity: 1,
                   y: 0,
-                  scale: 1,
-                  width: expanded ? 356 : 246,
-                  borderRadius: expanded ? 20 : 999,
+                  width: expanded ? 348 : 240,
+                  borderTopLeftRadius: 0,
+                  borderTopRightRadius: 0,
+                  borderBottomLeftRadius: expanded ? 18 : 16,
+                  borderBottomRightRadius: expanded ? 18 : 16,
                 }
           }
           transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}

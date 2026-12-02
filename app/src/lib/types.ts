@@ -197,6 +197,8 @@ export type GrabberEvent =
 export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
 
+export type PillPosition = "top-left" | "top-center" | "top-right";
+
 export interface Settings {
   general: {
     launchAtStartup: boolean;
@@ -209,6 +211,8 @@ export interface Settings {
     showProgressWindow: boolean;
     progressWindowInBackgroundOnly: boolean;
     showDownloadPill: boolean;
+    downloadPillPosition: PillPosition;
+    downloadPillMonitor: string;
     showCompletionDialog: boolean;
     notifications: boolean;
     confirmDelete: boolean;

@@ -54,22 +54,24 @@ pub fn resolve_data_dir(
     if let Some(dir) = non_empty(override_dir) {
         return Some(PathBuf::from(dir));
     }
+    let app_dir_name = if cfg!(feature = "dev-profile") { "ADM-Dev" } else { "ADM" };
+    let linux_dir_name = if cfg!(feature = "dev-profile") { "adm-dev" } else { "adm" };
     match os {
-        "windows" => non_empty(appdata).map(|a| PathBuf::from(a).join("ADM")),
+        "windows" => non_empty(appdata).map(|a| PathBuf::from(a).join(app_dir_name)),
         "macos" => non_empty(home).map(|h| {
             PathBuf::from(h)
                 .join("Library")
                 .join("Application Support")
-                .join("ADM")
+                .join(app_dir_name)
         }),
         _ => {
             if let Some(x) = non_empty(xdg_data_home) {
                 // XDG requires an absolute path; ignore relative values.
                 if x.to_string_lossy().starts_with('/') {
-                    return Some(PathBuf::from(x).join("adm"));
+                    return Some(PathBuf::from(x).join(linux_dir_name));
                 }
             }
-            non_empty(home).map(|h| PathBuf::from(h).join(".local").join("share").join("adm"))
+            non_empty(home).map(|h| PathBuf::from(h).join(".local").join("share").join(linux_dir_name))
         }
     }
 }
@@ -237,6 +239,11 @@ mod tests {
 
     #[test]
     fn windows_appdata() {
+        let app_dir = if cfg!(feature = "dev-profile") {
+            "ADM-Dev"
+        } else {
+            "ADM"
+        };
         let d = resolve_data_dir(
             "windows",
             None,
@@ -246,27 +253,46 @@ mod tests {
         );
         assert_eq!(
             d,
-            Some(PathBuf::from("C:/Users/u/AppData/Roaming").join("ADM"))
+            Some(PathBuf::from("C:/Users/u/AppData/Roaming").join(app_dir))
         );
     }
 
     #[test]
     fn linux_xdg_and_default() {
+        let linux_dir = if cfg!(feature = "dev-profile") {
+            "adm-dev"
+        } else {
+            "adm"
+        };
         let d = resolve_data_dir("linux", None, None, os("/home/u"), os("/data"));
-        assert_eq!(d, Some(PathBuf::from("/data/adm")));
+        assert_eq!(d, Some(PathBuf::from("/data").join(linux_dir)));
         // relative XDG_DATA_HOME is ignored per spec
         let d = resolve_data_dir("linux", None, None, os("/home/u"), os("rel"));
-        assert_eq!(d, Some(PathBuf::from("/home/u/.local/share/adm")));
+        assert_eq!(
+            d,
+            Some(PathBuf::from("/home/u/.local/share").join(linux_dir))
+        );
         let d = resolve_data_dir("linux", os(""), None, os("/home/u"), None);
-        assert_eq!(d, Some(PathBuf::from("/home/u/.local/share/adm")));
+        assert_eq!(
+            d,
+            Some(PathBuf::from("/home/u/.local/share").join(linux_dir))
+        );
     }
 
     #[test]
     fn macos() {
+        let app_dir = if cfg!(feature = "dev-profile") {
+            "ADM-Dev"
+        } else {
+            "ADM"
+        };
         let d = resolve_data_dir("macos", None, None, os("/Users/u"), None);
         assert_eq!(
             d,
-            Some(PathBuf::from("/Users/u/Library/Application Support/ADM"))
+            Some(
+                PathBuf::from("/Users/u/Library/Application Support")
+                    .join(app_dir)
+            )
         );
     }
 

@@ -1311,5 +1311,13 @@
   "Downloading…": "Downloading…",
   "All downloads finished": "All downloads finished",
   "Open ADM": "Open ADM",
-  "Hide pill": "Hide pill"
+  "Hide pill": "Hide pill",
+  "Notch position": "Notch position",
+  "Top left": "Top left",
+  "Top center": "Top center",
+  "Top right": "Top right",
+  "Notch monitor": "Notch monitor",
+  "Primary monitor": "Primary monitor",
+  "Same monitor as ADM": "Same monitor as ADM",
+  "Monitor {n}": "Monitor {n}"
 }

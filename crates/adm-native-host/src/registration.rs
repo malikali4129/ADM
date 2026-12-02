@@ -937,6 +937,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "dev-profile"))]
     fn the_linux_packages_allow_the_same_extensions() {
         // GHSA-v59w-jfj8-7pf6: postinst.sh wrote the old Firefox ID into the system-wide
         // manifests for years after the app had moved on. Both must name the same extensions.

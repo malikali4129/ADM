@@ -43,6 +43,15 @@ pub struct HuggingFace {
     pub folder: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PillPosition {
+    TopLeft,
+    #[default]
+    TopCenter,
+    TopRight,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct General {
@@ -64,6 +73,10 @@ pub struct General {
     pub progress_window_in_background_only: bool,
     /// Show the OLED black top-center floating download pill when a download starts.
     pub show_download_pill: bool,
+    /// Horizontal placement of the notch download pill on the screen.
+    pub download_pill_position: PillPosition,
+    /// Target monitor for the notch download pill ("" / "primary", "main-window", or "0", "1", ...).
+    pub download_pill_monitor: String,
     pub show_completion_dialog: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
@@ -93,6 +106,8 @@ impl Default for General {
             show_progress_window: false,
             progress_window_in_background_only: false,
             show_download_pill: true,
+            download_pill_position: PillPosition::TopCenter,
+            download_pill_monitor: String::new(),
             show_completion_dialog: true,
             notifications: true,
             confirm_delete: true,

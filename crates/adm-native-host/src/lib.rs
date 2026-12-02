@@ -26,17 +26,29 @@ pub mod host;
 pub mod ipc;
 
 /// Native messaging host name (the manifest `name` and registry key name).
+#[cfg(not(feature = "dev-profile"))]
 pub const HOST_NAME: &str = "dev.adm.host";
+#[cfg(feature = "dev-profile")]
+pub const HOST_NAME: &str = "dev.adm.host.dev";
 
 /// Human readable description written into the host manifest.
+#[cfg(not(feature = "dev-profile"))]
 pub const HOST_DESCRIPTION: &str = "ADM (Ali Download Manager) browser integration";
+#[cfg(feature = "dev-profile")]
+pub const HOST_DESCRIPTION: &str = "ADM Dev (Ali Download Manager) browser integration";
 
 /// Stable ID of the unpacked/dev Chromium extension. It is derived from the
 /// public key embedded in `extension/manifest` (`key`), see `extension/README.md`.
+#[cfg(not(feature = "dev-profile"))]
 pub const CHROME_EXTENSION_ID: &str = "mmcdeiglkbfbicdjboocmhehodogilfl";
+#[cfg(feature = "dev-profile")]
+pub const CHROME_EXTENSION_ID: &str = "kfnkpfppfikbahbafdhbjhplpgoclpoj";
 
 /// Gecko ID of the Firefox build (`browser_specific_settings.gecko.id`).
+#[cfg(not(feature = "dev-profile"))]
 pub const FIREFOX_EXTENSION_ID: &str = "adm@alidownloadmanager.app";
+#[cfg(feature = "dev-profile")]
+pub const FIREFOX_EXTENSION_ID: &str = "adm-dev@alidownloadmanager.app";
 
 /// Environment variable with more extension IDs the host serves, comma separated (for an
 /// extension built with an ID of its own and registered with `--extension-id-*`).
@@ -92,11 +104,9 @@ mod tests {
     #[test]
     fn the_host_serves_only_adms_extension() {
         let none: &[String] = &[];
-        assert!(caller_allowed(
-            Some("chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/"),
-            none
-        ));
-        assert!(caller_allowed(Some("adm@alidownloadmanager.app"), none));
+        let chrome_origin = format!("chrome-extension://{CHROME_EXTENSION_ID}/");
+        assert!(caller_allowed(Some(&chrome_origin), none));
+        assert!(caller_allowed(Some(FIREFOX_EXTENSION_ID), none));
         assert!(!caller_allowed(Some("adm@adm.dev"), none));
         assert!(!caller_allowed(
             Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop/"),

@@ -274,7 +274,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
             let _ = window.show();
         }
     } else if kind == "pill" {
-        place_top_center(&window);
+        if let Some(core) = app.try_state::<adm_core::manager::Core>() {
+            place_pill(app, &window, &core.settings());
+        }
         if SHOW_ON_CREATE {
             let _ = window.show();
         }
@@ -323,13 +325,60 @@ fn place_bottom_right(window: &WebviewWindow, higher: bool) {
     }
 }
 
-fn place_top_center(window: &WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
-        let area = monitor.work_area();
-        let margin = (8.0 * monitor.scale_factor()) as i32;
-        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-        let y = area.position.y + margin;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+fn target_pill_monitor(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    spec: &str,
+) -> Option<tauri::Monitor> {
+    if spec == "main-window"
+        && let Some(main) = app.get_webview_window("main")
+        && let Ok(Some(m)) = main.current_monitor()
+    {
+        return Some(m);
+    }
+    if let Ok(idx) = spec.parse::<usize>()
+        && let Ok(monitors) = window.available_monitors()
+        && let Some(m) = monitors.into_iter().nth(idx)
+    {
+        return Some(m);
+    }
+    window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten())
+}
+
+fn place_pill(app: &AppHandle, window: &WebviewWindow, settings: &adm_core::settings::Settings) {
+    let Some(monitor) = target_pill_monitor(app, window, &settings.general.download_pill_monitor)
+    else {
+        return;
+    };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    let area = monitor.work_area();
+    let edge_margin = (16.0 * monitor.scale_factor()) as i32;
+    let x = match settings.general.download_pill_position {
+        adm_core::settings::PillPosition::TopLeft => area.position.x + edge_margin,
+        adm_core::settings::PillPosition::TopCenter => {
+            area.position.x + (area.size.width as i32 - size.width as i32) / 2
+        }
+        adm_core::settings::PillPosition::TopRight => {
+            area.position.x + area.size.width as i32 - size.width as i32 - edge_margin
+        }
+    };
+    let y = area.position.y;
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+pub fn reposition_pill(app: &AppHandle, settings: &adm_core::settings::Settings) {
+    if let Some(window) = app.get_webview_window("pill") {
+        if settings.general.show_download_pill {
+            place_pill(app, &window, settings);
+        } else {
+            let _ = window.close();
+        }
     }
 }
 

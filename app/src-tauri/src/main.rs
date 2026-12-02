@@ -350,6 +350,7 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
         apply_window_material(&main, settings);
     }
     windows::update_dock(app, windows::main_is_open(app));
+    windows::reposition_pill(app, settings);
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);
 }

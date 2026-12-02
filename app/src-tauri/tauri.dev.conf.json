@@ -1,0 +1,12 @@
+{
+  "productName": "ADM Dev",
+  "identifier": "dev.adm.manager.dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ADM Dev"
+      }
+    ]
+  }
+}

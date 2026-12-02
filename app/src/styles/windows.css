@@ -346,17 +346,27 @@
 .complete__tools { display: flex; align-items: center; gap: 4px; margin: -8px 22px 12px; }
 .complete__tools .btn { color: var(--text-secondary); }
 
-/* OLED-black top-center Dynamic-Island download pill. */
-.pill-frame { background: transparent !important; box-shadow: none !important; }
-.pill-stage { display: flex; justify-content: center; align-items: flex-start; width: 100%; height: 100%; padding-top: 2px; background: transparent; pointer-events: none; }
+/* OLED-black top-center notch-attached download pill. */
+.pill-frame {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.pill-stage { display: flex; justify-content: center; align-items: flex-start; width: 100%; height: 100%; padding-top: 0; background: transparent; pointer-events: none; }
 .adm-pill {
   pointer-events: auto;
   position: relative;
   overflow: hidden;
   background: #000000;
   color: #f4f5f8;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58);
   user-select: none;
 }
 .adm-pill__fill {

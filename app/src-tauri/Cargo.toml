@@ -44,6 +44,7 @@ tempfile = { workspace = true }
 
 [features]
 default = []
+dev-profile = ["adm-core/dev-profile", "adm-native-host/dev-profile"]
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2"

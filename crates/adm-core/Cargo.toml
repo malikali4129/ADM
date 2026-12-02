@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "ADM application core: download manager, storage, queues, scheduler, browser IPC, video and site grabber."
 
+[features]
+dev-profile = []
+
 [dependencies]
 adm-engine = { workspace = true }
 adm-video = { workspace = true }
