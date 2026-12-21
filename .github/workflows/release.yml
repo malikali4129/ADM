@@ -187,7 +187,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-        tag_name: ${{ inputs.release_tag || github.ref_name }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: out/*
           body_path: docs/RELEASE_NOTES.md
           fail_on_unmatched_files: true
