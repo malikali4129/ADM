@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag to publish a release for (leave empty for a build-only run)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -141,7 +146,7 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -163,7 +168,7 @@ jobs:
             -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.zip' -o -name '*.app.tar.gz' \) -exec cp {} out/ \;
           # Manifest for the in-app updater (only when signed .sig files are present).
           if find artifacts -name '*.sig' | grep -q .; then
-            python3 scripts/make-latest-json.py artifacts "${GITHUB_REF_NAME}" docs/RELEASE_NOTES.md > latest.json
+            python3 scripts/make-latest-json.py artifacts "${{ inputs.release_tag || github.ref_name }}" docs/RELEASE_NOTES.md > latest.json
             cat latest.json
           else
             echo "No updater signature files (.sig) found; skipping latest.json."
@@ -173,13 +178,16 @@ jobs:
       # Unsigned binaries can still be traced to this workflow and commit:
       # gh attestation verify <file> -R malikali4129/ADM
       # Done before the release exists, so no file is ever published without it.
+      # Attestations are unavailable for user-owned private repositories, so skip there.
       - name: Attest build provenance
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: out/*
       - name: Create release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
+        tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: out/*
           body_path: docs/RELEASE_NOTES.md
           fail_on_unmatched_files: true
