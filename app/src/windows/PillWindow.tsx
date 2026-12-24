@@ -208,16 +208,25 @@ export default function PillWindow() {
           role="region"
           aria-label={t("Download progress pill")}
         >
-          {/* Progress fill layer behind bar (hidden when collapsed in Camera Dot mode) */}
+          {/* Progress glow + sleek 2px bottom accent hairline (hidden when collapsed in Camera Dot mode) */}
           {(!isDot || expanded) && (
-            <div
-              className="adm-pill__fill"
-              style={{
-                width: `${isCompleted ? 100 : Math.max(4, pct)}%`,
-                height: expanded ? barHeight : "100%",
-              }}
-              aria-hidden="true"
-            />
+            <>
+              <div
+                className="adm-pill__fill"
+                style={{
+                  transform: `scaleX(${isCompleted ? 1 : Math.max(0.04, pct / 100)})`,
+                  height: expanded ? barHeight : "100%",
+                }}
+                aria-hidden="true"
+              />
+              {!expanded && (
+                <div
+                  className="adm-pill__line"
+                  style={{ transform: `scaleX(${isCompleted ? 1 : Math.max(0.04, pct / 100)})` }}
+                  aria-hidden="true"
+                />
+              )}
+            </>
           )}
 
           {/* Collapsed Camera-Dot view vs Notch/Capsule/Compact bar */}
@@ -259,25 +268,44 @@ export default function PillWindow() {
                 <Icon name={isCompleted ? "check" : "arrow-down"} size={isCompact ? 10 : 11} strokeWidth={2.6} />
               </span>
 
-              <span className="adm-pill__label ellipsis">
-                {isPreview
-                  ? t("Live preview")
-                  : isCompleted
-                    ? leadItem
-                      ? t("Completed · {name}", { name: leadItem.fileName })
-                      : t("Download complete")
-                    : activeItems.length > 1
-                      ? t("{count} downloads", { count: activeItems.length })
-                      : leadItem?.fileName ?? t("Downloading…")}
-              </span>
+              {isCompact && !expanded ? (
+                <>
+                  <span className="adm-pill__label ellipsis">
+                    {isCompleted
+                      ? t("Done")
+                      : totalSpeed > 0
+                        ? formatSpeed(totalSpeed)
+                        : activeItems.length > 1
+                          ? t("{count} active", { count: activeItems.length })
+                          : t("Downloading")}
+                  </span>
+                  <span className="adm-pill__stat tnum">
+                    {isCompleted ? "100%" : `${pct}%`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="adm-pill__label ellipsis">
+                    {isPreview
+                      ? t("Live preview")
+                      : isCompleted
+                        ? leadItem
+                          ? t("Completed · {name}", { name: leadItem.fileName })
+                          : t("Download complete")
+                        : activeItems.length > 1
+                          ? t("{count} downloads", { count: activeItems.length })
+                          : leadItem?.fileName ?? t("Downloading…")}
+                  </span>
 
-              {!isCompact && !isCompleted && totalSpeed > 0 && (collapsedWidth >= 220 || expanded) && (
-                <span className="adm-pill__speed tnum">{formatSpeed(totalSpeed)}</span>
+                  {!isCompleted && totalSpeed > 0 && (collapsedWidth >= 220 || expanded) && (
+                    <span className="adm-pill__speed tnum">{formatSpeed(totalSpeed)}</span>
+                  )}
+
+                  <span className="adm-pill__stat tnum">
+                    {isCompleted ? "100%" : `${pct}%`}
+                  </span>
+                </>
               )}
-
-              <span className="adm-pill__stat tnum">
-                {isCompleted ? "100%" : `${pct}%`}
-              </span>
             </div>
           )}
 

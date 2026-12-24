@@ -390,6 +390,8 @@ export interface Settings {
   clipboard: { monitor: boolean; ask: boolean };
   /** ADM Send (1.4.0): files and text to nearby devices; missing in settings from before. */
   send?: { alias: string; folder: string; addToList: boolean; favourites: { fingerprint: string; alias: string }[]; pin: string; fast: boolean };
+  /** Lightweight LAN Mobile Web Remote (http://<lan-ip>:<port>). */
+  webUi?: { enabled: boolean; port: number; pin: string };
   /** Sites left out of the statistics, with their subdomains (PR #380); missing in settings from
    *  before 1.4.0, so read it with `?? []`. */
   hiddenStatisticsSites?: string[];

@@ -20,7 +20,7 @@ import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { PillStyle, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
+import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_LINUX, IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
@@ -228,6 +228,9 @@ function NotchPlacement({ s }: { s: Settings }) {
           <button type="button" className="btn btn--sm" onClick={() => void attempt(api.openWindow("pill"))}>
             {t("Preview notch")}
           </button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => void attempt(api.closePill())}>
+            {t("Close preview")}
+          </button>
           <button
             type="button"
             className="btn btn--sm btn--ghost"
@@ -333,6 +336,80 @@ function NotchPlacement({ s }: { s: Settings }) {
         />
       </Row>
     </>
+  );
+}
+
+function WebRemoteSettings({ s }: { s: Settings }) {
+  const cfg = s.webUi ?? { enabled: false, port: 7890, pin: "" };
+  const [st, setSt] = useState<{ running: boolean; port: number; urls: string[]; error?: string | null } | null>(null);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let alive = true;
+    void api.webuiStatus().then((r) => alive && setSt(r)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [cfg.enabled, cfg.port, cfg.pin]);
+
+  const primaryUrl = st?.urls?.[0] ?? `http://127.0.0.1:${cfg.port || 7890}`;
+
+  return (
+    <Group title={t("Mobile Web Remote")}>
+      <Toggle
+        title={t("Enable Mobile Web Remote")}
+        hint={t("View active downloads, queues and history — and pause, resume or add links — from your phone or any browser on the same Wi-Fi")}
+        value={cfg.enabled}
+        onChange={(v) => save({ webUi: { enabled: v } })}
+      />
+      {cfg.enabled && (
+        <>
+          <Row
+            title={t("Open on mobile")}
+            hint={st?.error ? st.error : st?.running ? primaryUrl : t("Starting…")}
+          >
+            <div className="inline">
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={!st?.running}
+                onClick={async () => {
+                  if (await copyText(primaryUrl)) toast(t("Copied"), { kind: "success", ms: 2000 });
+                }}
+              >
+                {t("Copy URL")}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                disabled={!st?.running}
+                onClick={() => void attempt(openUrl(primaryUrl))}
+              >
+                {t("Open")}
+              </button>
+            </div>
+          </Row>
+          <Row title={t("Port")} hint={t("Default 7890 (1024–65535)")}>
+            <NumberField
+              label={t("Port")}
+              min={1024}
+              max={65535}
+              value={cfg.port || 7890}
+              onCommit={(v) => save({ webUi: { port: v } })}
+            />
+          </Row>
+          <Row title={t("PIN (optional)")} hint={t("Leave empty for open local Wi-Fi access")}>
+            <TextField
+              label={t("PIN")}
+              type="password"
+              value={cfg.pin ?? ""}
+              placeholder={t("No PIN")}
+              onCommit={(v) => save({ webUi: { pin: v.trim() } })}
+            />
+          </Row>
+        </>
+      )}
+    </Group>
   );
 }
 
@@ -543,6 +620,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.completionWindowInBackgroundOnly} onChange={(v) => save({ general: { completionWindowInBackgroundOnly: v } })} />
             )}
           </Group>
+          <WebRemoteSettings s={s} />
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />
             <Toggle title={t("Use the trash")} hint={t("Deleted downloads can be restored until you empty the trash")} value={s.general.useTrash} onChange={(v) => save({ general: { useTrash: v } })} />

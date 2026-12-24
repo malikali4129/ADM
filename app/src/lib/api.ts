@@ -347,6 +347,8 @@ export const api = {
   toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
   resizePill: (width: number, height: number) => invoke<void>("resize_pill", { width, height }),
+  closePill: () => invoke<void>("close_pill"),
+  webuiStatus: () => invoke<{ running: boolean; port: number; urls: string[]; error?: string | null }>("webui_status"),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),
   appRunId: () => invoke<number>("app_run_id"),
   /** Whether the OS puts a material (Mica / vibrancy) behind the window. */

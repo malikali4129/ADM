@@ -1148,6 +1148,20 @@ pub async fn resize_pill(app: AppHandle, width: f64, height: f64) -> CmdResult<(
 }
 
 #[tauri::command]
+pub async fn close_pill(app: AppHandle) -> CmdResult<()> {
+    windows::close_pill(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn webui_status(
+    core: State<'_, Core>,
+    webui: State<'_, adm_core::webui::WebUiController>,
+) -> CmdResult<adm_core::webui::WebUiStatus> {
+    Ok(webui.status(&core.settings().web_ui))
+}
+
+#[tauri::command]
 pub async fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();

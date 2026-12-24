@@ -121,6 +121,9 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("ADM failed to start: {e:#}"))?;
             app.manage(core.clone());
+            let webui = adm_core::webui::WebUiController::new();
+            webui.sync(core.clone(), &core.settings().web_ui);
+            app.manage(webui);
             send::init(&handle);
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
@@ -353,6 +356,8 @@ fn main() {
             commands::toggle_dropzone,
             commands::show_main,
             commands::resize_pill,
+            commands::close_pill,
+            commands::webui_status,
             commands::main_window_starts_visible,
             commands::native_material,
             commands::app_run_id,
@@ -559,6 +564,12 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     windows::apply_zoom(app, settings.appearance.ui_zoom());
     windows::update_dock(app, windows::main_is_open(app));
     windows::reposition_pill(app, settings);
+    if let (Some(core), Some(webui)) = (
+        app.try_state::<Core>(),
+        app.try_state::<adm_core::webui::WebUiController>(),
+    ) {
+        webui.sync(core.inner().clone(), &settings.web_ui);
+    }
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);
 }
@@ -683,6 +694,35 @@ fn raise_open_file_limit() {
             tracing::info!("open files: up to {wanted} (was {before})");
         } else {
             tracing::warn!("open files: still up to {before}");
+        }
+    }
+}
+
+/// Windows 11 draws a 1px gray/white DWM border around undecorated windows by default.
+/// Setting DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE (0xFFFFFFFE) and DWMWCP_DONOTROUND removes it
+/// completely so the transparent floating OLED notch has zero rectangular outline.
+#[cfg(target_os = "windows")]
+pub(crate) fn clear_pill_border(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        };
+        let none = DWMWA_COLOR_NONE;
+        let corner = DWMWCP_DONOTROUND;
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_BORDER_COLOR as u32,
+                &none as *const _ as *const core::ffi::c_void,
+                std::mem::size_of_val(&none) as u32,
+            );
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &corner as *const _ as *const core::ffi::c_void,
+                std::mem::size_of_val(&corner) as u32,
+            );
         }
     }
 }

@@ -596,7 +596,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         });
     }
     #[cfg(windows)]
-    if !matches!(kind, "dropzone" | "pill") {
+    if kind == "pill" {
+        crate::clear_pill_border(&window);
+    } else if kind != "dropzone" {
         let w = window.clone();
         let _ = app.run_on_main_thread(move || add_shadow(&w));
     }
@@ -727,6 +729,12 @@ pub fn open_pill(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
     open(app, "pill", None)
+}
+
+pub fn close_pill(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("pill") {
+        let _ = window.close();
+    }
 }
 
 fn place_bottom_right(window: &WebviewWindow, higher: bool) {

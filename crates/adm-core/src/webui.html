@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08090d">
+<title>ADM Remote</title>
+<style>
+:root{--bg:#08090d;--card:#11131b;--card2:#171a26;--line:rgba(255,255,255,.08);--txt:#f2f4f8;--mut:#9aa0b4;--acc:#6e6bff;--ok:#2ed3a9;--warn:#f5b841;--err:#ff5c72;--r:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;min-height:100dvh}
+.wrap{max-width:640px;margin:0 auto;padding:14px 14px 86px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(155deg,#2c2e44,#0d0f18);border:1px solid var(--line);display:grid;place-items:center;font-weight:800;color:#9b99ff;font-size:13px}
+.btxt h1{margin:0;font-size:16px;font-weight:700;letter-spacing:-.02em}
+.btxt small{color:var(--mut);font-size:11.5px;display:flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:99px;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.off{background:var(--err);box-shadow:none}
+.sum{background:linear-gradient(180deg,#151826,var(--card));border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.sum-row{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.spd{font-size:26px;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.spd small{font-size:12px;color:var(--mut);font-weight:500;margin-left:4px}
+.gbtns{display:flex;gap:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.st{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:8px 10px;text-align:center}
+.st b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+.st span{font-size:11px;color:var(--mut)}
+.add{display:flex;gap:8px;margin-bottom:12px}
+.add input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--txt);font:inherit;outline:none}
+.add input:focus{border-color:var(--acc)}
+.btn{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:11px;padding:8px 12px;font:600 12.5px/1 inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .12s,background .15s}
+.btn:active{transform:scale(.96)}
+.btn.p{background:var(--acc);border-color:transparent;color:#fff}
+.btn.ok{background:rgba(46,211,169,.15);border-color:rgba(46,211,169,.3);color:var(--ok)}
+.btn.d{background:rgba(255,92,114,.12);border-color:rgba(255,92,114,.28);color:var(--err)}
+.btn.ic{width:34px;height:34px;padding:0;border-radius:10px;font-size:14px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px;position:sticky;top:8px;z-index:5;backdrop-filter:blur(10px)}
+.tab{border:0;background:transparent;color:var(--mut);padding:9px 6px;border-radius:10px;font:600 13px/1 inherit;cursor:pointer}
+.tab.on{background:var(--card2);color:var(--txt);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.list{display:grid;gap:9px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.ih{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.iname{font-weight:600;font-size:13.5px;word-break:break-word;flex:1;min-width:0}
+.imeta{font-size:11.5px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:6px 10px}
+.bar{height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:9px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--ok));border-radius:99px;transform-origin:left;transition:transform .25s ease}
+.bar.paused>i{background:var(--warn)}
+.iact{display:flex;gap:6px;flex:none}
+.pill{display:inline-block;padding:2px 7px;border-radius:99px;font-size:10.5px;font-weight:600;background:rgba(255,255,255,.07);color:var(--mut)}
+.pill.run{background:rgba(110,107,255,.18);color:#a6a4ff}
+.pill.done{background:rgba(46,211,169,.16);color:var(--ok)}
+.pill.err{background:rgba(255,92,114,.16);color:var(--err)}
+.pill.pau{background:rgba(245,184,65,.16);color:var(--warn)}
+.qcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.qh{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.qitems{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);display:grid;gap:6px}
+.qrow{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut)}
+.qrow b{color:var(--txt);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{text-align:center;color:var(--mut);padding:34px 16px;background:var(--card);border:1px dashed var(--line);border-radius:var(--r)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c2030;border:1px solid var(--line);color:#fff;padding:9px 14px;border-radius:99px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:20;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+.pinbox{max-width:340px;margin:18vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;text-align:center}
+.pinbox input{width:100%;margin:12px 0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px;color:#fff;font:600 18px/1 inherit;text-align:center;letter-spacing:4px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="pinView" class="pinbox hide">
+  <h2 style="margin:0 0 6px;font-size:18px">ADM Remote</h2>
+  <p style="margin:0;color:var(--mut);font-size:12.5px">Enter the PIN set in ADM Settings</p>
+  <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn p" style="width:100%;padding:11px" onclick="unlock()">Unlock</button>
+</div>
+
+<div id="app" class="wrap hide">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">ADM</div>
+      <div class="btxt">
+        <h1>ADM Remote</h1>
+        <small><span id="connDot" class="dot"></span><span id="connTxt">Connected</span></small>
+      </div>
+    </div>
+    <small id="verTxt" style="color:var(--mut)"></small>
+  </header>
+
+  <section class="sum">
+    <div class="sum-row">
+      <div>
+        <div style="font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em">Total Speed</div>
+        <div class="spd" id="totSpd">0 B/s</div>
+      </div>
+      <div class="gbtns">
+        <button class="btn ok" onclick="act('/api/resume-all')">▶ All</button>
+        <button class="btn" onclick="act('/api/pause-all')">⏸ All</button>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="st"><b id="cAct">0</b><span>Active</span></div>
+      <div class="st"><b id="cQue">0</b><span>Queued</span></div>
+      <div class="st"><b id="cDon">0</b><span>Completed</span></div>
+    </div>
+  </section>
+
+  <form class="add" onsubmit="addUrl(event)">
+    <input id="urlIn" type="url" placeholder="Paste download or video link…" autocomplete="off">
+    <button class="btn p" type="submit">+ Add</button>
+  </form>
+
+  <nav class="tabs">
+    <button class="tab on" data-t="active" onclick="setTab('active')">Active</button>
+    <button class="tab" data-t="queues" onclick="setTab('queues')">Queues</button>
+    <button class="tab" data-t="history" onclick="setTab('history')">History</button>
+  </nav>
+
+  <main id="content" class="list"></main>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+let tab='active',state=null,pin=localStorage.getItem('adm_pin')||'';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fmtBytes(b){if(!b||b<=0)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<u.length-1){b/=1024;i++;}return(b>=100?b.toFixed(0):b>=10?b.toFixed(1):b.toFixed(2))+' '+u[i];}
+function fmtSpd(b){return b>0?fmtBytes(b)+'/s':'0 B/s';}
+function fmtEta(s){if(!s||s<=0)return'';const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=Math.floor(s%60);return h?`${h}h ${m}m`:m?`${m}m ${sec}s`:`${sec}s`;}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2200);}
+function setTab(t){tab=t;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));render();}
+function headers(){const h={'Content-Type':'application/json'};if(pin)h['X-ADM-Pin']=pin;return h;}
+async function unlock(){pin=$('pinInput').value.trim();localStorage.setItem('adm_pin',pin);await poll();}
+async function act(path,body){
+  try{
+    const r=await fetch(path,{method:'POST',headers:headers(),body:body?JSON.stringify(body):'{}'});
+    if(r.status===401){showPin();return;}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)toast(d.error||'Action failed'); else {if(d.message)toast(d.message);await poll();}
+  }catch{toast('Could not reach ADM');}
+}
+async function addUrl(e){
+  e.preventDefault();
+  const u=$('urlIn').value.trim();
+  if(!u)return;
+  $('urlIn').value='';
+  await act('/api/add',{url:u});
+}
+function showPin(){$('app').classList.add('hide');$('pinView').classList.remove('hide');}
+function render(){
+  if(!state)return;
+  $('verTxt').textContent='v'+state.version;
+  $('totSpd').textContent=fmtSpd(state.totalSpeed);
+  $('cAct').textContent=state.activeCount;
+  $('cQue').textContent=state.queuedCount;
+  $('cDon').textContent=state.completedCount;
+  const el=$('content');
+  if(tab==='active'){
+    const list=state.active||[];
+    if(!list.length){el.innerHTML='<div class="empty">No active or paused downloads.<br>Paste a link above to start one on your PC.</div>';return;}
+    el.innerHTML=list.map(it=>{
+      const pct=Math.max(0,Math.min(100,Math.round(it.pct||0)));
+      const paused=it.status==='paused'||it.status==='idle'||it.status==='failed';
+      const cls=it.status==='paused'?'pau':it.status==='failed'?'err':'run';
+      return `<div class="item">
+        <div class="ih">
+          <div style="min-width:0;flex:1">
+            <div class="iname">${esc(it.fileName)}</div>
+            <div class="imeta">
+              <span class="pill ${cls}">${esc(it.status)}</span>
+              <span>${pct}%</span>
+              <span>${fmtBytes(it.downloaded)}${it.size?' / '+fmtBytes(it.size):''}</span>
+              ${it.speed>0?`<span>${fmtSpd(it.speed)}</span>`:''}
+              ${it.etaSecs?`<span>${fmtEta(it.etaSecs)} left</span>`:''}
+            </div>
+          </div>
+          <div class="iact">
+            <button class="btn ic ${paused?'ok':''}" title="${paused?'Resume':'Pause'}" onclick="act('${paused?'/api/resume':'/api/pause'}',{ids:['${esc(it.id)}']})">${paused?'▶':'⏸'}</button>
+            <button class="btn ic d" title="Cancel" onclick="act('/api/cancel',{ids:['${esc(it.id)}']})">✕</button>
+          </div>
+        </div>
+        <div class="bar ${paused?'paused':''}"><i style="transform:scaleX(${Math.max(0.02,pct/100)})"></i></div>
+      </div>`;
+    }).join('');
+  }else if(tab==='queues'){
+    const qs=state.queues||[];
+    if(!qs.length){el.innerHTML='<div class="empty">No queues configured.</div>';return;}
+    el.innerHTML=qs.map(q=>`<div class="qcard">
+      <div class="qh">
+        <div>
+          <div class="iname">${esc(q.name)}</div>
+          <div class="imeta"><span class="pill ${q.running?'run':''}">${q.running?'Running':'Idle'}</span><span>${q.items.length} items</span></div>
+        </div>
+        <div class="iact">
+          <button class="btn ${q.running?'d':'ok'}" onclick="act('${q.running?'/api/queue/stop':'/api/queue/start'}',{id:'${esc(q.id)}'})">${q.running?'Stop':'Start'}</button>
+        </div>
+      </div>
+      ${q.items.length?`<div class="qitems">${q.items.slice(0,12).map(x=>`<div class="qrow"><b>${esc(x.fileName)}</b><span>${Math.round(x.pct||0)}% · ${esc(x.status)}</span></div>`).join('')}</div>`:''}
+    </div>`).join('');
+  }else{
+    const hs=state.history||[];
+    if(!hs.length){el.innerHTML='<div class="empty">No completed downloads yet.</div>';return;}
+    el.innerHTML=hs.map(it=>`<div class="item">
+      <div class="ih">
+        <div style="min-width:0;flex:1">
+          <div class="iname">${esc(it.fileName)}</div>
+          <div class="imeta">
+            <span class="pill ${it.status==='completed'?'done':'err'}">${esc(it.status)}</span>
+            ${it.size?`<span>${fmtBytes(it.size)}</span>`:''}
+            ${it.host?`<span>${esc(it.host)}</span>`:''}
+          </div>
+        </div>
+        <div class="iact">
+          <button class="btn" onclick="act('/api/redownload',{id:'${esc(it.id)}'})">↻</button>
+        </div>
+      </div>
+    </div>`).join('');
+  }
+}
+async function poll(){
+  if(document.hidden)return;
+  try{
+    const r=await fetch('/api/state',{headers:headers()});
+    if(r.status===401){showPin();return;}
+    if(!r.ok)throw 0;
+    state=await r.json();
+    $('pinView').classList.add('hide');
+    $('app').classList.remove('hide');
+    $('connDot').classList.remove('off');
+    $('connTxt').textContent='Live';
+    render();
+  }catch{
+    $('connDot').classList.add('off');
+    $('connTxt').textContent='Reconnecting…';
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
+poll();
+setInterval(poll,1200);
+</script>
+</body>
+</html>

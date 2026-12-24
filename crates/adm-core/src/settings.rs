@@ -27,6 +27,8 @@ pub struct Settings {
     pub hugging_face: HuggingFace,
     /// ADM Send: files and text to nearby devices.
     pub send: SendSettings,
+    /// Lightweight LAN Mobile Web Remote (`webui.rs`).
+    pub web_ui: WebUiSettings,
     /// Sites left out of Settings › Statistics, with their subdomains (PR #380). Their history
     /// is kept, and comes back when a site is taken off the list.
     pub hidden_statistics_sites: Vec<String>,
@@ -86,6 +88,28 @@ pub struct SendFavourite {
     pub fingerprint: String,
     /// Its name when it was added (shown while it's away).
     pub alias: String,
+}
+
+/// Lightweight LAN Mobile Web Remote (`http://<lan-ip>:<port>`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WebUiSettings {
+    /// Serve the lightweight mobile dashboard on the local network.
+    pub enabled: bool,
+    /// TCP port to listen on (default 7890).
+    pub port: u16,
+    /// Optional PIN required to view/control ADM from mobile (empty = no PIN).
+    pub pin: String,
+}
+
+impl Default for WebUiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 7890,
+            pin: String::new(),
+        }
+    }
 }
 
 /// Downloading models from Hugging Face (see `crate::huggingface`).

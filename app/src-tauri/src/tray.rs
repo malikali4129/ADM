@@ -10,6 +10,21 @@ use tauri::{AppHandle, Manager, Wry};
 
 pub const TRAY_ID: &str = "adm-tray";
 
+#[cfg(feature = "dev-profile")]
+const TRAY_APP_NAME: &str = "ADM Dev";
+#[cfg(not(feature = "dev-profile"))]
+const TRAY_APP_NAME: &str = "ADM";
+
+#[cfg(feature = "dev-profile")]
+const OPEN_LABEL: &str = "Open ADM Dev";
+#[cfg(not(feature = "dev-profile"))]
+const OPEN_LABEL: &str = "Open ADM";
+
+#[cfg(feature = "dev-profile")]
+const QUIT_LABEL: &str = "Quit ADM Dev";
+#[cfg(not(feature = "dev-profile"))]
+const QUIT_LABEL: &str = "Quit ADM";
+
 /// Windows and Linux put the icon in the tray, macOS in the menu bar.
 const HIDE_LABEL: &str = if cfg!(target_os = "macos") {
     "Hide menu bar icon"
@@ -49,10 +64,30 @@ fn icon_bytes(active: bool) -> &'static [u8] {
     if active { ICON_ACTIVE } else { ICON_IDLE }
 }
 
+fn load_icon(active: bool) -> tauri::Result<Image<'static>> {
+    let img = Image::from_bytes(icon_bytes(active))?;
+    #[cfg(feature = "dev-profile")]
+    {
+        // Tint the dev-profile tray icon vibrant red (#ff3b4e) while preserving alpha so ADM Dev
+        // is immediately distinguishable from Stable ADM in the system tray.
+        let mut rgba = img.rgba().to_vec();
+        for px in rgba.chunks_exact_mut(4) {
+            if px[3] > 0 {
+                px[0] = 255;
+                px[1] = 59;
+                px[2] = 78;
+            }
+        }
+        return Ok(Image::new_owned(rgba, img.width(), img.height()));
+    }
+    #[cfg(not(feature = "dev-profile"))]
+    Ok(img.to_owned())
+}
+
 fn set_icon(tray: &TrayIcon, active: bool) {
-    if let Ok(img) = Image::from_bytes(icon_bytes(active)) {
+    if let Ok(img) = load_icon(active) {
         let _ = tray.set_icon(Some(img));
-        let _ = tray.set_icon_as_template(cfg!(target_os = "macos"));
+        let _ = tray.set_icon_as_template(cfg!(target_os = "macos") && !cfg!(feature = "dev-profile"));
     }
 }
 
@@ -126,7 +161,7 @@ pub struct TrayState {
 
 pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, tr(text, &[]), true, None::<&str>);
-    let show = item("show", "Open ADM")?;
+    let show = item("show", OPEN_LABEL)?;
     let add = item("add", "Add URL…")?;
     let pause = item("pause_all", "Pause all")?;
     let resume = item("resume_all", "Resume all")?;
@@ -146,7 +181,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let mini = item("mini", "Mini window")?;
     let drop = item("dropzone", "Drop zone")?;
     let hide = item("hide_tray", HIDE_LABEL)?;
-    let quit = item("quit", "Quit ADM")?;
+    let quit = item("quit", QUIT_LABEL)?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
@@ -168,14 +203,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     app.manage(TrayState {
         limiter: limiter.clone(),
         items: vec![
-            (show.clone(), "Open ADM"),
+            (show.clone(), OPEN_LABEL),
             (add.clone(), "Add URL…"),
             (pause.clone(), "Pause all"),
             (resume.clone(), "Resume all"),
             (mini.clone(), "Mini window"),
             (drop.clone(), "Drop zone"),
             (hide.clone(), HIDE_LABEL),
-            (quit.clone(), "Quit ADM"),
+            (quit.clone(), QUIT_LABEL),
         ],
     });
 
@@ -190,9 +225,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     }
 
     let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(icon_bytes(false))?)
-        .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip("ADM")
+        .icon(load_icon(false)?)
+        .icon_as_template(cfg!(target_os = "macos") && !cfg!(feature = "dev-profile"))
+        .tooltip(TRAY_APP_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -283,14 +318,17 @@ pub fn update(app: &AppHandle, active: usize, speed: u64, icon_changed: bool) {
         return;
     };
     let tooltip = if active == 0 {
-        tr("ADM — idle", &[])
+        format!("{TRAY_APP_NAME} — {}", tr("idle", &[]))
     } else {
-        tr(
-            "ADM — {count} downloading · {speed}",
-            &[
-                ("count", &active.to_string()),
-                ("speed", &human_speed(speed)),
-            ],
+        format!(
+            "{TRAY_APP_NAME} — {}",
+            tr(
+                "{count} downloading · {speed}",
+                &[
+                    ("count", &active.to_string()),
+                    ("speed", &human_speed(speed)),
+                ],
+            )
         )
     };
     let _ = tray.set_tooltip(Some(tooltip));
