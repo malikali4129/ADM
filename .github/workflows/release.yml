@@ -1,4 +1,4 @@
-name: Release builds
+name: Release (Windows)
 
 on:
   push:
@@ -10,182 +10,85 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build:
-    name: Build ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          # - name: linux-x64
-          #   os: ubuntu-22.04
-          #   target: x86_64-unknown-linux-gnu
-          #   bundles: deb,rpm,appimage
-          # - name: macos-arm64
-          #   os: macos-15
-          #   target: aarch64-apple-darwin
-          #   bundles: app,dmg
-          # - name: macos-x64
-          #   os: macos-15            # cross-compiles x86_64 on Apple Silicon (Intel runners are being retired)
-          #   target: x86_64-apple-darwin
-          #   bundles: app,dmg
-    runs-on: ${{ matrix.os }}
+  release-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - name: Linux system packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
-          # No cache in a release build: a cache written by an earlier run would feed the signed bundles.
-          package-manager-cache: false
-      - name: Install dependencies
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            extension/package-lock.json
+
+      - name: Install JS dependencies
         run: |
           npm ci --prefix app
           npm ci --prefix extension
-      - name: Build extension
+
+      - name: Build browser extension (bundled inside installer)
         run: npm run build --prefix extension
-      - name: Build sidecar
-        run: node scripts/build-sidecar.mjs --target ${{ matrix.target }}
-      - name: Build app
+
+      - name: Build native messaging sidecar
+        run: node scripts/build-sidecar.mjs --target x86_64-pc-windows-msvc
+
+      - name: Build Windows NSIS installer
         working-directory: app
         env:
-          # macOS signing / notarization (optional; see docs/BUILD_MACOS.md)
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Signs the in-app update bundles (.sig files next to them).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         shell: bash
         run: |
-          # Unset secrets that are not configured: an empty APPLE_CERTIFICATE would make the
-          # bundler try (and fail) to import a signing certificate. Without them the macOS app
-          # gets an ad-hoc signature (bundle.macOS.signingIdentity = "-").
-          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
-            [ -n "${!v}" ] || unset "$v"
-          done
-          # Signed in-app update bundles only when the signing key secret is configured.
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+            npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
           else
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+            npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
           fi
-      - name: Name the macOS update bundle per architecture
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          M=target/${{ matrix.target }}/release/bundle/macos
-          V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
-          A=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo aarch64 || echo x64)
-          if [ -f "$M/ADM.app.tar.gz" ]; then
-            mv "$M/ADM.app.tar.gz" "$M/ADM_${V}_${A}.app.tar.gz"
-          fi
-          if [ -f "$M/ADM.app.tar.gz.sig" ]; then
-            mv "$M/ADM.app.tar.gz.sig" "$M/ADM_${V}_${A}.app.tar.gz.sig"
-          fi
-      - name: DMG with the browser extension next to the app (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          B=target/${{ matrix.target }}/release/bundle
-          DMG=$(ls "$B"/dmg/*.dmg)
-          STAGE=$(mktemp -d)/ADM
-          mkdir -p "$STAGE/Browser Extension"
-          cp -R "$B/macos/ADM.app" "$STAGE/"
-          ln -s /Applications "$STAGE/Applications"
-          cp -R extension/build/chromium "$STAGE/Browser Extension/Chrome, Edge, Brave"
-          cp -R extension/build/firefox "$STAGE/Browser Extension/Firefox"
-          cp packaging/macos/README-extension.txt "$STAGE/Browser Extension/How to install.txt"
-          rm -f "$DMG"
-          hdiutil create -volname "ADM" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
-          hdiutil imageinfo "$DMG" | head -5
-      - name: Portable zip (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/make-portable.ps1 -Target ${{ matrix.target }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: adm-${{ matrix.name }}
-          path: |
-            target/${{ matrix.target }}/release/bundle/**/*.exe
-            target/${{ matrix.target }}/release/bundle/**/*.msi
-            target/${{ matrix.target }}/release/bundle/**/*.deb
-            target/${{ matrix.target }}/release/bundle/**/*.rpm
-            target/${{ matrix.target }}/release/bundle/**/*.AppImage
-            target/${{ matrix.target }}/release/bundle/**/*.dmg
-            target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
-            target/${{ matrix.target }}/release/bundle/**/*.sig
-            packaging/out/*.zip
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Windows'
-        with:
-          name: adm-extension
-          path: extension/build/*.zip
 
-  publish:
-    name: Publish GitHub release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      # Build provenance: a Sigstore certificate for the signature, then storing the attestation.
-      id-token: write
-      attestations: write
-      artifact-metadata: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-      - name: Collect installers and checksums
+      - name: Prepare release assets (installer, latest.json, checksums)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p out
-          find artifacts -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
-            -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.zip' -o -name '*.app.tar.gz' \) -exec cp {} out/ \;
-          # Manifest for the in-app updater (only when signed .sig files are present).
-          if find artifacts -name '*.sig' | grep -q .; then
-            python3 scripts/make-latest-json.py artifacts "${{ inputs.release_tag || github.ref_name }}" docs/RELEASE_NOTES.md > latest.json
-            cat latest.json
+          cp target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe out/
+
+          TAG="${{ inputs.release_tag || github.ref_name }}"
+          if ls target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe.sig >/dev/null 2>&1; then
+            python3 scripts/make-latest-json.py target/x86_64-pc-windows-msvc/release/bundle/nsis "$TAG" docs/RELEASE_NOTES.md > out/latest.json
+            cat out/latest.json
           else
-            echo "No updater signature files (.sig) found; skipping latest.json."
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set; skipping latest.json (in-app auto-update disabled for this release)."
           fi
-          cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-          if [ -f ../latest.json ]; then mv ../latest.json .; fi
-      # Unsigned binaries can still be traced to this workflow and commit:
-      # gh attestation verify <file> -R malikali4129/ADM
-      # Done before the release exists, so no file is ever published without it.
-      # Attestations are unavailable for user-owned private repositories, so skip there.
-      - name: Attest build provenance
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: out/*
-      - name: Create release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+
+          (cd out && sha256sum *_x64-setup.exe > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: out/*

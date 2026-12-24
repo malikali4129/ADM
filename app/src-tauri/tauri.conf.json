@@ -121,9 +121,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY2RUU0OTdFODgyRDc0Q0IKUldUTGRDMklma251Wm82Z3NkUEtFcFFiQURoOEJDT3Q2N3NQZE4rQ2s4UXZyMnRyOVlxRGpmdHMK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFMDk5QzlEQzY1OUVEOUYKUldTZjdWbkduWndKdnBqOVhzYWtYYnorYldvb0VRaWxsN1IzK1BIRWgvR0N1WlJhQmpRN2Mzb1UK",
       "endpoints": [
-        "https://github.com/malikali4129/adm/releases/latest/download/latest.json"
+        "https://github.com/malikali4129/ADM/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
