@@ -25,10 +25,11 @@ const description = 'Hand downloads, videos and links to ADM (Ali Download Manag
 const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' };
 const common = {
   manifest_version: 3,
-  name: dev ? 'ADM Dev — Ali Download Manager' : 'ADM — Ali Download Manager',
+  name: dev ? 'ADM Dev — Ali Download Manager' : '__MSG_extensionName__',
+  default_locale: 'en',
   short_name: dev ? 'ADM Dev' : 'ADM',
   version: pkg.version,
-  description,
+  description: '__MSG_extensionDescription__',
   icons,
   action: {
     default_popup: 'popup.html',
@@ -165,6 +166,7 @@ for (const target of ['chromium', 'firefox']) {
   });
   for (const [dst, src] of Object.entries(statics)) copyFileSync(join(root, src), join(out, dst));
   copyDir(join(root, 'static', 'icons'), join(out, 'icons'));
+  copyDir(join(root, 'static', '_locales'), join(out, '_locales'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifests[target], null, 2) + '\n');
   const zipName = `adm-${outName}.zip`;
   zipDir(out, join(outRoot, zipName));

@@ -54,6 +54,34 @@ export function formatDate(ms?: number | null): string {
   return d.toLocaleDateString(getLocale(), { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`). */
+export function formatDateKey(iso: string): string {
+  return iso;
+}
+
+/** Formats a schedule timestamp (`YYYY-MM-DD HH:MM`). */
+export function formatScheduleDateTime(dt: string): string {
+  return dt;
+}
+
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`) as short day + month ("2 Dec"). */
+export function formatDayLabel(iso: string): string {
+  return new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "short" }).format(new Date(`${iso}T12:00:00`));
+}
+
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`) with full month name and year. */
+export function formatFullDate(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(getLocale(), { day: "numeric", month: "long", year: "numeric" });
+}
+
+/** How long ago `ms` was, for a status line: "just now", "5 min ago", then the date (#291). */
+export function formatAgo(ms: number, now = Date.now()): string {
+  const secs = Math.max(0, now - ms) / 1000;
+  if (secs < 60) return t("just now");
+  if (secs < 3600) return t("{count} min ago", { count: Math.floor(secs / 60) });
+  return formatDate(ms);
+}
+
 export function percent(done: number, total?: number | null): number | null {
   if (!total || total <= 0) return null;
   return Math.min(100, (done / total) * 100);

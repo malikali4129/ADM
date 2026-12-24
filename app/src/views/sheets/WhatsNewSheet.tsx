@@ -3,54 +3,163 @@ import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
-import { t, tk } from "../../lib/i18n";
+import { getLanguage, t, tk } from "../../lib/i18n";
 import { openUrl, REPO_URL } from "../../lib/links";
-import { openTools } from "../../lib/tools";
+import { openSend, openTools } from "../../lib/tools";
 import { useApp } from "../../lib/store";
 import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
-type Change = { icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" };
+type Change = {
+  since: string;
+  icon: IconName;
+  title: string;
+  body: string;
+  credit?: string;
+  action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation" | "send" | "guide" | "downloads";
+  /** Shown only in this UI language. */
+  lang?: string;
+};
 
 /**
  * What this version brings (shown once after an update, and from About ADM), then what the
  * version before brought, for people updating from older ones. Titles and bodies are translated
- * where they're shown; `credit` is the contributor's handle.
+ * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
   {
-    icon: "pipette",
-    title: tk("Your own accent colour"),
-    body: tk("Settings › Appearance › Custom: pick any colour, and keep the ones you like next to the others."),
-    action: "appearance",
+    since: "1.4.3",
+    icon: "torrent",
+    title: tk("More for torrents"),
+    body: tk("A folder of their own, a watched folder, and a port of your choice, in Settings › Connection."),
   },
   {
-    icon: "sidebar",
-    title: tk("A tidier window"),
-    body: tk("The speed, the browser’s state and Settings each show once, and the list fits the window instead of sliding sideways."),
+    since: "1.4.3",
+    icon: "music",
+    title: tk("Better sound from sites"),
+    body: tk("Music is made from the best sound a site has, and you pick the language of dubbed videos."),
   },
   {
-    icon: "magnet",
-    title: tk("Magnet links open in ADM"),
-    body: tk("Windows now lists ADM for magnet links: pick it once and choose Always."),
-  },
-  {
+    since: "1.4.3",
     icon: "subtitle",
-    title: tk("Subtitles as files"),
-    body: tk("Settings › Video & streams › Save subtitles as files keeps them next to the video."),
+    title: tk("Subtitles on their own"),
+    body: tk("Download just a video's subtitles, under More options in the video window."),
   },
   {
+    since: "1.4.3",
     icon: "link",
-    title: tk("Links that last a minute"),
-    body: tk("Downloads from sites like itch.io no longer stop partway."),
+    title: tk("Paste links into the list"),
+    body: tk("Copy links and paste them into the list: one opens Add URL, several open together."),
   },
   {
+    since: "1.4.3",
+    icon: "send",
+    title: tk("A sign when ADM Send is done"),
+    body: tk("ADM plays a sound when a transfer ends, and shows a notification when its window isn't in front."),
+    action: "send",
+  },
+  {
+    since: "1.4.3",
+    icon: "globe",
+    title: tk("Two new languages"),
+    body: tk("ADM speaks Polish and Traditional Chinese."),
+    action: "language",
+    credit: "jason7773",
+  },
+  // 1.4.2
+  {
+    since: "1.4.2",
+    icon: "torrent",
+    title: tk("Torrents added together"),
+    body: tk("Adding several at once no longer mixes up their files, and files you left out stay left out."),
+  },
+  {
+    since: "1.4.2",
     icon: "shield",
-    title: tk("Safer accounts"),
-    body: tk("The video button no longer sends your Instagram or Facebook session before you click, plus security fixes reported by researchers."),
+    title: tk("Finished files stay safe"),
+    body: tk("A download could fail at 100% when another one had the same file name. ADM now keeps them apart."),
+  },
+  {
+    since: "1.4.2",
+    icon: "queue",
+    title: tk("Easier queues"),
+    body: tk("Make a new queue from a download's menu, drag its downloads into order, and sort them in Scheduler."),
+    credit: "EbiDevSharp",
+  },
+  {
+    since: "1.4.2",
+    icon: "batch",
+    title: tk("Sizes in lists of links"),
+    body: tk("ADM asks how big each file is before you download, and the taskbar shows a download's progress."),
+  },
+  {
+    since: "1.4.2",
+    icon: "sound",
+    title: tk("A sound for new downloads"),
+    body: tk("Turn it on in Settings › Notifications & sounds. Sounds now also play while ADM is in the tray."),
+    action: "sounds",
+  },
+  // 1.4.1
+  {
+    since: "1.4.1",
+    icon: "bolt",
+    title: tk("Faster from slow-starting servers"),
+    body: tk("Downloads from Real-Debrid and similar hosts speed up as they go, instead of staying slow."),
+    credit: "moey88",
+  },
+  {
+    since: "1.4.1",
+    icon: "maximize",
+    title: tk("Windows that stand out"),
+    body: tk("They have an edge and a shadow, and they grow with Windows' own text size, so nothing is cut off."),
+  },
+  {
+    since: "1.4.1",
+    icon: "check",
+    title: tk("Nothing lost when ADM closes"),
+    body: tk("Running downloads are saved also when you log out, shut down or the system closes ADM."),
+  },
+  // 1.4.0
+  {
+    since: "1.4.0",
+    icon: "send",
+    title: tk("ADM Send (beta)"),
+    body: tk("Send files, folders and text to phones and computers on the same Wi-Fi, straight from your downloads. Send faster with ADM."),
+    action: "send",
+  },
+  {
+    since: "1.4.0",
+    icon: "settings",
+    title: tk("Setup guide"),
+    body: tk("Settings › General walks you through the look, the layout, downloads and windows, and saves it all at the end."),
+    action: "guide",
+  },
+  {
+    since: "1.4.0",
+    icon: "file-archive",
+    title: tk("Archives unpack themselves"),
+    body: tk("ZIP, 7z, RAR and tar files can be extracted when they finish, with your saved passwords."),
+    action: "downloads",
+  },
+  {
+    since: "1.4.0",
+    icon: "puzzle",
+    title: tk("Browser extension 1.4.0"),
+    body: tk("Magnet links, hold a key to send a download to ADM, a video button you can move, Kick and Douyin, and no double downloads in Firefox."),
+    credit: "limburatorul, EbiDevSharp, JlassiRafet, tousifnehal",
   },
 ];
+
+/** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
+export function bringsNews(seen: string): boolean {
+  return shown().some((c) => versionNewer(c.since, seen));
+}
+
+/** The changes for the UI language (some concern only one). */
+function shown(): Change[] {
+  return CHANGES.filter((c) => !c.lang || c.lang === getLanguage());
+}
 
 /** Where every version's changes are listed. */
 const RELEASES_URL = `${REPO_URL}/releases`;
@@ -69,7 +178,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("ADM {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Your own accent colour, a tidier window and security fixes.")}</p>
+          <p className="text-secondary">{t("More for torrents, better sound, links pasted into the list and two new languages.")}</p>
         </div>
       </header>
 
@@ -97,7 +206,7 @@ export function WhatsNewSheet() {
         )}
       </section>
 
-      <ChangeList changes={CHANGES} />
+      <ChangeList changes={shown()} />
       <p className="whatsnew__older t-small text-secondary">
         {t("Every change, version by version:")}{" "}
         <button type="button" className="linkbtn" onClick={() => void openUrl(RELEASES_URL)}>
@@ -132,6 +241,11 @@ function ChangeList({ changes }: { changes: Change[] }) {
                   {t("Try it")}
                 </button>
               )}
+              {c.action === "statistics" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "statistics" })}>
+                  {t("Take a look")}
+                </button>
+              )}
               {c.action === "model" && (
                 <button type="button" className="linkbtn" onClick={() => void api.openWindow("model")}>
                   {t("Try it")}
@@ -140,6 +254,21 @@ function ChangeList({ changes }: { changes: Change[] }) {
               {c.action === "tools" && (
                 <button type="button" className="linkbtn" onClick={() => openTools({ tab: "convert", paths: [] })}>
                   {t("Try it")}
+                </button>
+              )}
+              {c.action === "send" && (
+                <button type="button" className="linkbtn" onClick={() => openSend()}>
+                  {t("Try it")}
+                </button>
+              )}
+              {c.action === "guide" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "guide" })}>
+                  {t("Start the guide")}
+                </button>
+              )}
+              {c.action === "downloads" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "downloads" })}>
+                  {t("Turn it on")}
                 </button>
               )}
               {c.action === "language" && (
@@ -166,7 +295,7 @@ export function useWhatsNew() {
   const onboarded = useApp((s) => s.settings?.onboardingDone);
   useEffect(() => {
     if (!version || seen === undefined || onboarded === undefined || seen === version) return;
-    if (!onboarded || (seen && !versionNewer(version, seen))) {
+    if (!onboarded || (seen && (!versionNewer(version, seen) || !bringsNews(seen)))) {
       void patchSettings({ lastSeenVersion: version });
       return;
     }

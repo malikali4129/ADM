@@ -10,7 +10,8 @@ export type Sheet =
   | { kind: "settings"; section?: string }
   | { kind: "scheduler"; queueId?: string }
   | { kind: "grabber"; projectId?: string | null }
-  | { kind: "whatsnew" };
+  | { kind: "whatsnew" }
+  | { kind: "guide" };
 
 export type Dialog =
   | { kind: "category"; category?: Category }
@@ -18,7 +19,10 @@ export type Dialog =
   | { kind: "delete"; ids: string[]; trash: boolean; withFiles?: boolean }
   | { kind: "batch" }
   | { kind: "speedLimit"; ids: string[] }
-  | { kind: "refreshUrl"; id: string };
+  | { kind: "refreshUrl"; id: string }
+  | { kind: "redownload"; ids: string[] }
+  | { kind: "archivePassword"; id: string }
+  | { kind: "newQueue"; ids: string[] };
 
 export type MenuEntry =
   | {
@@ -57,11 +61,13 @@ interface Persisted {
   bottomOpen: boolean;
   bottomTab: "connections" | "speed" | "info";
   bottomHeight: number;
+  /** The sidebar as a narrow icon rail (#239). */
+  sidebarCollapsed: boolean;
   widths: Partial<Record<ColumnKey, number>>;
 }
 
 function load(): Persisted {
-  const fallback: Persisted = { bottomOpen: true, bottomTab: "connections", bottomHeight: 248, widths: {} };
+  const fallback: Persisted = { bottomOpen: true, bottomTab: "connections", bottomHeight: 248, sidebarCollapsed: false, widths: {} };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(LS) ?? "{}") };
   } catch {
@@ -77,14 +83,15 @@ function save(p: Persisted) {
   }
 }
 
-export type StatusFilter = "all" | "active" | "queued" | "completed" | "failed";
+/** `missing`: finished downloads whose file is gone (#225), shown only while there are some. */
+export type StatusFilter = "all" | "active" | "queued" | "completed" | "failed" | "missing";
 
 interface UiState extends Persisted {
   filter: StatusFilter;
   setFilter: (f: StatusFilter) => void;
   sheet: Sheet | null;
   dialog: Dialog | null;
-  menu: MenuState | null;
+  menu: (MenuState & { id: number }) | null;
   toasts: Toast[];
   searchFocus: number;
   dragOver: boolean;
@@ -97,12 +104,14 @@ interface UiState extends Persisted {
   closeMenu: () => void;
   focusSearch: () => void;
   setBottom: (p: Partial<Pick<Persisted, "bottomOpen" | "bottomTab" | "bottomHeight">>) => void;
-  setWidth: (key: ColumnKey, w: number) => void;
+  setSidebarCollapsed: (v: boolean) => void;
+  setWidths: (widths: Partial<Record<ColumnKey, number>>) => void;
   setDragOver: (v: boolean) => void;
   dismissToast: (id: number) => void;
 }
 
-const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, widths: s.widths });
+const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, sidebarCollapsed: s.sidebarCollapsed, widths: s.widths });
+let nextMenuId = 0;
 
 export const useUi = create<UiState>((set, get) => ({
   ...load(),
@@ -119,15 +128,19 @@ export const useUi = create<UiState>((set, get) => ({
   closeSheet: () => set({ sheet: null, menu: null }),
   openDialog: (dialog) => set({ dialog, menu: null }),
   closeDialog: () => set({ dialog: null, menu: null }),
-  openMenu: (menu) => set({ menu }),
+  openMenu: (menu) => set({ menu: { ...menu, id: ++nextMenuId } }),
   closeMenu: () => set({ menu: null }),
   focusSearch: () => set({ searchFocus: get().searchFocus + 1 }),
   setBottom: (p) => {
     set(p);
     save(persisted(get()));
   },
-  setWidth: (key, w) => {
-    set({ widths: { ...get().widths, [key]: Math.round(w) } });
+  setSidebarCollapsed: (sidebarCollapsed) => {
+    set({ sidebarCollapsed });
+    save(persisted(get()));
+  },
+  setWidths: (widths) => {
+    set({ widths: { ...get().widths, ...widths } });
     save(persisted(get()));
   },
   setDragOver: (dragOver) => set({ dragOver }),

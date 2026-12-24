@@ -46,6 +46,8 @@ pub struct VideoOptions {
     /// Proxy URL (`http://`, `https://`, `socks5://` ...) for yt-dlp and tool downloads.
     #[serde(deserialize_with = "empty_as_none")]
     pub proxy: Option<String>,
+    /// Hosts that skip [`Self::proxy`] (Settings → Proxy → Proxy bypass), see [`proxy_bypassed`].
+    pub proxy_bypass: Vec<String>,
     /// Use an ffmpeg found on PATH instead of downloading a managed copy.
     pub prefer_system_ffmpeg: bool,
     /// `-N` for yt-dlp fragment downloads.
@@ -70,6 +72,7 @@ impl Default for VideoOptions {
             cookies_from_browser: None,
             user_agent: None,
             proxy: None,
+            proxy_bypass: Vec::new(),
             prefer_system_ffmpeg: true,
             concurrent_fragments: 8,
             delete_temp_inputs: true,
@@ -77,6 +80,74 @@ impl Default for VideoOptions {
             preferred_codec: None,
         }
     }
+}
+
+/// Whether `host` is on a proxy bypass list: `*` (every host), `<local>` (a name without a
+/// dot), a pattern with `*` wildcards (`*.lan`, `192.168.*`), or a name, which also covers the
+/// names under it (`example.com` and `.example.com` both match `cdn.example.com`). Entries may
+/// carry a scheme or a port, as people paste them; case doesn't matter.
+pub fn proxy_bypassed(host: &str, list: &[String]) -> bool {
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    list.iter()
+        .flat_map(|e| e.split([',', ';', ' ', '\n', '\r', '\t']))
+        .filter_map(|e| {
+            let e = e.trim().to_ascii_lowercase();
+            let e = e.split_once("://").map_or(e.as_str(), |(_, rest)| rest);
+            let e = e.split('/').next().unwrap_or_default();
+            // A port, but not the colons of an IPv6 address.
+            let e = match e.rsplit_once(':') {
+                Some((name, port))
+                    if !name.contains(':') && port.chars().all(|c| c.is_ascii_digit()) =>
+                {
+                    name
+                }
+                _ => e,
+            };
+            let e = e
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .trim_end_matches('.');
+            (!e.is_empty()).then(|| e.to_string())
+        })
+        .any(|e| match e.as_str() {
+            "*" => true,
+            "<local>" => !host.contains('.') && !host.contains(':'),
+            p if p.contains('*') => wildcard_match(p, &host),
+            p => {
+                let name = p.trim_start_matches('.');
+                host == name || host.ends_with(&format!(".{name}"))
+            }
+        })
+}
+
+/// `*` matches any run of characters (none included); everything else matches itself.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
+    let (mut pi, mut ti, mut star, mut mark) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == b'*' {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == b'*')
 }
 
 /// Request context captured by the browser extension for the page.
@@ -155,6 +226,9 @@ pub struct VideoInfo {
     /// Picker entries computed for the default container (mp4).
     /// Recompute with [`crate::choices::compute_choices`] when the user changes container.
     pub choices: Vec<Choice>,
+    /// The languages of the sound when there are several, the original first (#476).
+    #[serde(default)]
+    pub audio_languages: Vec<String>,
     /// Every playable format is DRM protected.
     pub has_drm: bool,
     // For the file name template (`%(artist)s`, …; see [`crate::template`]).
@@ -399,6 +473,9 @@ pub struct Choice {
     pub audio_bitrate_kbps: Option<u32>,
     /// All referenced formats are plain HTTP(S) files (engine-accelerated path possible).
     pub accelerable: bool,
+    /// The sound's language the user picked, for a video dubbed into several (#476).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_lang: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +510,17 @@ impl Default for SponsorBlockOptions {
     }
 }
 
+/// Format of the subtitle files kept next to a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleFiles {
+    /// SubRip, which almost every player reads (KMPlayer doesn't read WebVTT, #108).
+    #[default]
+    Srt,
+    /// As the site serves them (usually WebVTT).
+    Original,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OutputOptions {
@@ -447,6 +535,8 @@ pub struct OutputOptions {
     pub auto_subtitles: bool,
     /// Keep subtitle files next to the output.
     pub write_subtitles: bool,
+    /// Format of those files.
+    pub subtitle_format: SubtitleFiles,
     pub embed_thumbnail: bool,
     pub write_thumbnail: bool,
     pub embed_metadata: bool,
@@ -469,6 +559,7 @@ impl Default for OutputOptions {
             sub_langs: vec!["en".into()],
             auto_subtitles: false,
             write_subtitles: false,
+            subtitle_format: SubtitleFiles::Srt,
             embed_thumbnail: true,
             write_thumbnail: false,
             embed_metadata: true,
@@ -1051,6 +1142,7 @@ impl RawInfo {
             subtitles,
             formats,
             choices: Vec::new(),
+            audio_languages: Vec::new(),
             has_drm,
             uploader_id: self.uploader_id,
             artist,
@@ -1063,6 +1155,7 @@ impl RawInfo {
             last_playlist_index: None,
         };
         info.choices = crate::choices::compute_choices(&info, Container::Mp4);
+        info.audio_languages = crate::choices::audio_languages(&info.formats);
         info
     }
 }

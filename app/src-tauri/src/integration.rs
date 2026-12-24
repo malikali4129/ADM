@@ -1,7 +1,7 @@
 //! Browser integration: native messaging host registration and status.
 
 use adm_native_host::registration::{self, Browser, Locations, RegisterOptions};
-use std::path::PathBuf;
+use std::path::{Component, PathBuf, Prefix};
 use tauri::{AppHandle, Manager};
 
 /// The host executable shipped next to the app binary.
@@ -44,22 +44,38 @@ pub fn host_path() -> PathBuf {
     bundled
 }
 
+/// Whether the host is there. An app execution alias (Store installs) is a reparse point that
+/// `exists()` can't follow, so it counts when the link itself is present.
+fn host_present(host: &std::path::Path) -> bool {
+    host.exists() || std::fs::symlink_metadata(host).is_ok()
+}
+
+/// Where registration writes and checks. A Store install keeps the browsers' manifests in its
+/// LocalCache folder (see `packaged::native_messaging_dir`); other builds use the defaults.
+fn locations() -> Locations {
+    Locations::default()
+}
+
 /// Register the host for every supported browser (idempotent).
 pub fn register() -> Result<serde_json::Value, String> {
     let host = host_path();
-    if !host.exists() {
+    if !host_present(&host) {
         return Err(format!("Native host not found at {}", host.display()));
     }
-    registration::register(&RegisterOptions::new(&host)).map_err(|e| e.to_string())?;
+    let opts = RegisterOptions {
+        locations: locations(),
+        ..RegisterOptions::new(&host)
+    };
+    registration::register(&opts).map_err(|e| e.to_string())?;
     Ok(status())
 }
 
 pub fn status() -> serde_json::Value {
     let host = host_path();
-    let browsers = registration::status(&Browser::ALL, &host, &Locations::default());
+    let browsers = registration::status(&Browser::ALL, &host, &locations());
     serde_json::json!({
+        "hostExists": host_present(&host),
         "hostPath": host,
-        "hostExists": host.exists(),
         "browsers": browsers,
         "extensionId": adm_native_host::CHROME_EXTENSION_ID,
         "firefoxExtensionId": adm_native_host::FIREFOX_EXTENSION_ID,
@@ -95,9 +111,19 @@ pub fn extension_folder(app: &AppHandle, firefox: bool) -> Option<PathBuf> {
         }
         None => dir,
     };
-    let s = dir.to_string_lossy();
-    // `canonicalize` on Windows yields `\?\C:\...`, which file dialogs don't accept.
-    Some(PathBuf::from(s.strip_prefix(r"\?\").unwrap_or(&s)))
+    Some(file_dialog_path(dir))
+}
+
+fn file_dialog_path(path: PathBuf) -> PathBuf {
+    // Strip the Windows verbatim prefix from drive and UNC paths before showing or copying them.
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    match (prefix.kind(), path.to_str()) {
+        (Prefix::VerbatimDisk(_), Some(text)) => PathBuf::from(&text[4..]),
+        (Prefix::VerbatimUNC(_, _), Some(text)) => PathBuf::from(format!(r"\\{}", &text[8..])),
+        _ => path,
+    }
 }
 
 /// Where the browser loads the extension from when not straight from the app's resources:
@@ -246,13 +272,14 @@ fn launch(browser: &str, url: Option<&str>) -> std::io::Result<()> {
     };
     let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
     for exe in candidates {
-        match std::process::Command::new(exe)
-            .args(url)
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
+            .stderr(std::process::Stdio::null());
+        // The browser with the system's libraries, not the AppImage's (#343).
+        adm_core::platform::use_system_env(&mut cmd);
+        match cmd.spawn() {
             Ok(mut child) => {
                 // Reap it (a browser that hands the URL to a running instance exits at once).
                 std::thread::spawn(move || child.wait());
@@ -302,6 +329,34 @@ mod tests {
     use super::{EXTENSION_STORE_URL, FIREFOX_ADDON_URL, store_url, sync_dir};
     use std::fs;
     use std::path::Path;
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_file_dialog_uses_standard_windows_paths() {
+        use super::file_dialog_path;
+        use std::path::PathBuf;
+
+        for (input, expected) in [
+            (
+                r"\\?\C:\ADM 日本語\extension\chromium",
+                r"C:\ADM 日本語\extension\chromium",
+            ),
+            (
+                r"\\?\UNC\server\share\ADM\extension\firefox",
+                r"\\server\share\ADM\extension\firefox",
+            ),
+            (
+                r"C:\ADM\extension\chromium",
+                r"C:\ADM\extension\chromium",
+            ),
+            (r"\\?\Volume{1234}\ADM", r"\\?\Volume{1234}\ADM"),
+        ] {
+            assert_eq!(
+                file_dialog_path(PathBuf::from(input)),
+                PathBuf::from(expected)
+            );
+        }
+    }
 
     #[test]
     fn firefox_and_zen_get_firefox_add_ons() {

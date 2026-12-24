@@ -7,11 +7,12 @@ import { actions } from "../lib/actions";
 import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
-import { progressOf, statusView } from "../lib/present";
+import { displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
-import { useUi } from "../lib/ui";
+import { openUrl } from "../lib/links";
+import { attempt, useUi } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText } from "../lib/win";
 
@@ -63,6 +64,7 @@ export function BottomPane() {
           {details?.torrent ? (
             <span className="badge badge--accent">
               {t("Peers")} {details.torrent.peers.length}
+              {(details.torrent.known ?? 0) > details.torrent.peers.length ? ` (${details.torrent.known})` : ""}
             </span>
           ) : details?.segments.length ? (
             <span className="badge badge--accent">{t("{count} conn", { count: details.segments.filter((s) => s.state === "active").length })}</span>
@@ -159,34 +161,52 @@ function InfoTab({ id }: { id: string }) {
   const progress = useApp((s) => s.progress[id]);
   const cat = useApp((s) => s.categories.find((c) => c.id === item?.category)?.name);
   const queue = useApp((s) => s.queues.find((q) => q.id === item?.queueId)?.name);
+  const showCats = useCategoriesShown();
   if (!item) return null;
   const p = progressOf(item, progress);
-  const rows: [string, ReactNode, string?][] = [
-    [t("Address"), item.url, item.url],
+  // [label, value, text to copy, the value is a web page to open (#224)]
+  // A file from another device (ADM Send) has no address, resume or queue of its own.
+  const received = item.kind === "received";
+  const took = !received && item.finishedAt && item.lastTryAt ? (item.finishedAt - item.lastTryAt) / 1000 : 0;
+  const rows: [string, ReactNode, string?, boolean?][] = [
+    ...(received ? ([[t("Received from"), item.media?.title ?? "—"]] as [string, ReactNode][]) : ([[t("Address"), item.url, item.url]] as [string, ReactNode, string][])),
     ...(item.finalUrl && item.finalUrl !== item.url ? ([[t("Final address"), item.finalUrl, item.finalUrl]] as [string, ReactNode, string][]) : []),
+    // The page the download came from (#224).
+    ...(item.referer && item.referer !== item.url ? ([[t("Source page"), item.referer, item.referer, true]] as [string, ReactNode, string, boolean][]) : []),
     [t("Saved to"), fullPath(item.saveDir, item.fileName), fullPath(item.saveDir, item.fileName)],
     ...(item.media?.section
       ? ([[t("Part of the video"), `${ltr(formatRange(item.media.section))} · ${formatClock(item.media.section.end - item.media.section.start)}`]] as [string, ReactNode][])
       : []),
     [t("Status"), statusView(item, progress).detail],
     [t("Size"), t("{done} of {total}", { done: formatBytes(p.done), total: formatBytes(p.total) })],
-    [t("Resume"), item.resumable === false ? t("Not supported — restarts from zero") : item.resumable ? t("Supported") : t("Unknown")],
-    [t("Category"), cat ?? item.category],
-    [t("Queue"), queue ?? "—"],
-    [t("Connections"), String(item.connections)],
-    [t("Speed limit"), item.speedLimit ? `${formatBytes(item.speedLimit)}/s` : t("None")],
+    ...(received ? [] : ([[t("Resume"), item.resumable === false ? t("Not supported — restarts from zero") : item.resumable ? t("Supported") : t("Unknown")]] as [string, ReactNode][])),
+    ...(showCats ? ([[t("Category"), displayName(cat ?? item.category)]] as [string, ReactNode][]) : []),
+    ...(received
+      ? []
+      : ([
+          [t("Queue"), queue ? displayName(queue) : "—"],
+          [t("Connections"), String(item.connections)],
+          [t("Speed limit"), item.speedLimit ? `${formatBytes(item.speedLimit)}/s` : t("None")],
+        ] as [string, ReactNode][])),
     [t("Added"), formatDate(item.addedAt)],
     [t("Finished"), formatDate(item.finishedAt)],
+    // Counted from when it was last started, as in the Download complete window (#404).
+    ...(took > 0 ? ([[t("Download time"), formatDuration(took)]] as [string, ReactNode][]) : []),
     [t("Checksum"), item.checksum || "—"],
     ...(item.description ? ([[t("Description"), item.description]] as [string, ReactNode][]) : []),
   ];
   return (
     <dl className="kv">
-      {rows.map(([k, v, copy]) => (
+      {rows.map(([k, v, copy, page]) => (
         <div key={k} className="kv__row">
           <dt>{k}</dt>
           <dd className={copy ? "t-mono selectable" : "selectable"}>
             {v}
+            {page && copy && /^https?:\/\//i.test(copy) && (
+              <button type="button" className="kv__copy" aria-label={t("Open in browser")} data-tip={t("Open in browser")} onClick={() => void attempt(openUrl(copy))}>
+                <Icon name="external" size={13} />
+              </button>
+            )}
             {copy && (
               <button type="button" className="kv__copy" aria-label={t("Copy {field}", { field: k })} data-tip={t("Copy")} onClick={() => void copyText(copy)}>
                 <Icon name="copy" size={13} />

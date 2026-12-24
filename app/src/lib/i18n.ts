@@ -9,6 +9,7 @@
 // English plural forms. `i18n.test.ts` checks that every catalog covers every key the code uses.
 
 import { createElement, Fragment, type ReactNode } from "react";
+import type { Calendar } from "./types";
 import ar from "../locales/ar.json";
 import cs from "../locales/cs.json";
 import de from "../locales/de.json";
@@ -51,17 +52,15 @@ export const CATALOGS: Record<Language, Catalog> = { en, cs, de, es, fr, id, it,
 const RTL: readonly Language[] = ["ar"];
 
 let current: Language = "en";
+let calendar: Calendar = "gregorian";
 let plurals = new Intl.PluralRules("en");
 
 /** The language to use for a setting value ("" = the system's language, else English). */
 export function resolveLanguage(setting: string | undefined, preferred: readonly string[] = navigatorLanguages()): Language {
-  const known = (code: string) => LANGUAGES.find((l) => l.code === code.toLowerCase().split(/[-_]/)[0])?.code;
+  const known = (code: string): Language | undefined =>
+    LANGUAGES.find((l) => l.code === code.toLowerCase().split(/[-_]/)[0])?.code;
   if (setting) return known(setting) ?? "en";
   for (const p of preferred) {
-    // ADM has Simplified Chinese only: a system in Traditional Chinese (Taiwan, Hong Kong,
-    // Macau) goes on to its next language rather than switch script; Chinese can be picked in
-    // Settings.
-    if (/^zh[-_](hant|tw|hk|mo)\b/i.test(p)) continue;
     const k = known(p);
     if (k) return k;
   }
@@ -91,9 +90,21 @@ export function getLanguage(): Language {
   return current;
 }
 
+/** Switches the calendar preference used when the UI language is Persian. */
+export function setCalendar(setting: Calendar | undefined): Calendar {
+  calendar = setting === "gregorian" ? "gregorian" : "jalali";
+  return calendar;
+}
+
+/** Whether dates and date pickers should use the Solar Hijri (Jalali) calendar. */
+export function isJalaliCalendar(): boolean {
+  return false;
+}
+
 /** Locale for dates and times: the UI language, with Western digits like the rest of the UI. */
 export function getLocale(): string {
-  return current === "ar" ? "ar-u-nu-latn" : current;
+  if (current === "fa") return `fa-u-ca-${calendar === "gregorian" ? "gregory" : "persian"}-nu-latn`;
+  return current === "ar" || current === "bn" ? `${current}-u-nu-latn` : current;
 }
 
 type Vars = Record<string, string | number>;

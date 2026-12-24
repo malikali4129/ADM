@@ -1,26 +1,31 @@
 import { checkForUpdates } from "../UpdateBanner";
+import { SIDEBAR_SECTIONS } from "../Sidebar";
+import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
 import { ColorPicker } from "../../components/ColorPicker";
-import { BrandTile } from "../../components/LogoMark";
+import { BrandTile, LogoMark } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, inTauri, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
-import { formatDate } from "../../lib/format";
-import { LANGUAGES, t, tk } from "../../lib/i18n";
+import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
+import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
-import { openUrl } from "../../lib/links";
+import { neverOpens, normalizeType } from "../../lib/openTypes";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
+import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
-import { IS_MAC, keyLabel } from "../../lib/platform";
+import { StatisticsSection } from "./StatisticsSection";
+import { IS_LINUX, IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
+import { versionNewer } from "../../lib/version";
+import { UI_SCALES } from "../../lib/zoom";
 
 type Section = { id: string; label: string; icon: IconName; group?: boolean };
 export const SECTIONS: Section[] = (
@@ -41,6 +46,7 @@ export const SECTIONS: Section[] = (
     { id: "security", label: tk("Security & antivirus"), icon: "shield" },
     { id: "advanced", label: tk("Advanced"), icon: "options" },
     { id: "shortcuts", label: tk("Keyboard shortcuts"), icon: "list" },
+    { id: "statistics", label: tk("Statistics"), icon: "stats" },
     { id: "about", label: tk("About ADM"), icon: "info" },
   ] as Section[]
 ).filter((x) => !(x.id === "browser" && demoHost())); // the website's live demo has no browser to connect
@@ -172,56 +178,6 @@ export function SettingsSheet({ section }: { section?: string }) {
   );
 }
 
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <div className="group">
-      {title && <div className="group__t">{title}</div>}
-      <div className="card">{children}</div>
-    </div>
-  );
-}
-
-/**
- * A sound to play: ADM's (the built-in ones, or just "ADM's sound"), the user's own file
- * (shown by its name), or "Choose a file…" (#67). Picking one plays it; `onPick` gets the new
- * value and, for a newly chosen file, its path.
- */
-function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: string; kind: string; file: string; value: string; builtIn?: { value: string; label: string }[]; onPick: (v: string, file?: string) => void }) {
-  const fileName = file.split(/[\/]/).pop();
-  const options = [
-    ...(builtIn ?? [{ value: "default", label: t("ADM's sound") }]),
-    ...(file ? [{ value: "custom", label: fileName ?? file }] : []),
-    { value: "choose", label: t("Choose a file…") },
-  ];
-  // The setting arrives a moment after saving; play what was picked meanwhile.
-  const preview = (v: string) => setTimeout(() => playSound(kind, kind === "complete" ? v : undefined), 150);
-  return (
-    <Select
-      label={label}
-      value={value}
-      onChange={(v) => {
-        if (v !== "choose") {
-          onPick(v);
-          preview(v);
-          return;
-        }
-        void pickFile([{ name: t("Audio files"), extensions: SOUND_FILE_EXTENSIONS }]).then((p) => {
-          if (!p) return;
-          onPick("custom", p);
-          preview("custom");
-        });
-      }}
-      options={options}
-    />
-  );
-}
-
-const Toggle = ({ title, hint, value, onChange }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
-  <Row title={title} hint={hint}>
-    <Switch checked={value} label={title} onChange={onChange} />
-  </Row>
-);
-
 function NotchPlacement({ s }: { s: Settings }) {
   const [monitors, setMonitors] = useState<{ label: string; value: string }[]>([]);
   useEffect(() => {
@@ -284,6 +240,116 @@ function NotchPlacement({ s }: { s: Settings }) {
   );
 }
 
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="group">
+      {title && <div className="group__t">{title}</div>}
+      <div className="card">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * A sound to play: ADM's (the built-in ones, or just "ADM's sound"), the user's own file
+ * (shown by its name), or "Choose a file…" (#67). Picking one plays it; `onPick` gets the new
+ * value and, for a newly chosen file, its path.
+ */
+function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: string; kind: string; file: string; value: string; builtIn?: { value: string; label: string }[]; onPick: (v: string, file?: string) => void }) {
+  const fileName = file.split(/[\\/]/).pop();
+  const options = [
+    ...(builtIn ?? [{ value: "default", label: t("ADM's sound") }]),
+    ...(file ? [{ value: "custom", label: fileName ?? file }] : []),
+    { value: "choose", label: t("Choose a file…") },
+  ];
+  // The setting arrives a moment after saving; play what was picked meanwhile.
+  const preview = (v: string) => setTimeout(() => playSound(kind, kind === "complete" ? v : undefined), 150);
+  return (
+    <Select
+      label={label}
+      value={value}
+      onChange={(v) => {
+        if (v !== "choose") {
+          onPick(v);
+          preview(v);
+          return;
+        }
+        void pickFile([{ name: t("Audio files"), extensions: SOUND_FILE_EXTENSIONS }]).then((p) => {
+          if (!p) return;
+          onPick("custom", p);
+          preview("custom");
+        });
+      }}
+      options={options}
+    />
+  );
+}
+
+/**
+ * A short list edited as chips: type and press Enter (or a comma) to add, × to remove.
+ * `clean` turns what was typed into the kept value; `refuse` says why a value can't be added.
+ * `secret` shows the values as dots until the eye is pressed (archive passwords).
+ */
+function ChipList({ values, onChange, label, placeholder, clean = (v) => v.trim(), refuse, secret }: { values: string[]; onChange: (v: string[]) => void; label: string; placeholder?: string; clean?: (v: string) => string; refuse?: (v: string) => string | null; secret?: boolean }) {
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const add = () => {
+    const parts = secret ? [draft] : draft.split(/[,;\s]+/);
+    const next = [...values];
+    let why: string | null = null;
+    for (const part of parts.map(clean).filter(Boolean)) {
+      const no = refuse?.(part) ?? null;
+      if (no) why = no;
+      else if (!next.includes(part)) next.push(part);
+    }
+    setNote(why);
+    setDraft("");
+    if (next.length !== values.length) onChange(next);
+  };
+  return (
+    <div className="chiplist">
+      <div className="chips">
+        {values.map((v, i) => (
+          <span key={`${i}-${v}`} className="chip chip--edit">
+            <span className={secret && !shown ? "chip__secret" : "t-mono"}>{secret && !shown ? "••••••" : v}</span>
+            <button type="button" className="chip__x" aria-label={t("Remove {name}", { name: secret ? t("password {number}", { number: i + 1 }) : v })} onClick={() => onChange(values.filter((_, j) => j !== i))}>
+              <Icon name="close" size={11} strokeWidth={2.2} />
+            </button>
+          </span>
+        ))}
+        <input
+          className="chiplist__input"
+          type={secret ? "password" : "text"}
+          value={draft}
+          aria-label={label}
+          placeholder={placeholder}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || (!secret && e.key === ",")) {
+              e.preventDefault();
+              add();
+            } else if (e.key === "Backspace" && !draft && values.length) onChange(values.slice(0, -1));
+          }}
+          onBlur={() => draft.trim() && add()}
+        />
+        {secret && values.length > 0 && (
+          <button type="button" className="btn btn--icon btn--sm" aria-label={shown ? t("Hide passwords") : t("Show passwords")} data-tip={shown ? t("Hide passwords") : t("Show passwords")} onClick={() => setShown(!shown)}>
+            <Icon name="eye" size={14} />
+          </button>
+        )}
+      </div>
+      {note && <div className="chiplist__note">{note}</div>}
+    </div>
+  );
+}
+
+const Toggle = ({ title, hint, value, onChange, disabled }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
+  <Row title={title} hint={hint}>
+    <Switch checked={value} label={title} onChange={onChange} disabled={disabled} />
+  </Row>
+);
+
 function SectionBody({ id, s }: { id: string; s: Settings }) {
   switch (id) {
     case "general": {
@@ -293,6 +359,18 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return (
         <>
           <p className="lead">{t("How ADM starts and behaves in the background.")}</p>
+          <div className="guide-card">
+            <span className="guide-card__icon" aria-hidden>
+              <Icon name="star" size={18} />
+            </span>
+            <div className="guide-card__txt">
+              <b>{t("Setup guide")}</b>
+              <span>{t("Go through the main settings step by step: language, look, layout and downloads. Nothing changes until you save.")}</span>
+            </div>
+            <button type="button" className="btn btn--primary" onClick={() => useUi.getState().openSheet({ kind: "guide" })}>
+              {t("Start the guide")}
+            </button>
+          </div>
           <Group title={t("Language")}>
             <Row title={t("Language")} hint={t("ADM follows your system's language unless you pick one here")}>
               <Select
@@ -315,6 +393,24 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               }}
             />
             <Toggle title={t("Start minimized")} value={s.general.startMinimized} onChange={(v) => save({ general: { startMinimized: v } })} />
+            <Toggle
+              title={t("Continue downloads when ADM starts")}
+              hint={t("What was downloading or waiting in a queue when ADM closed starts again")}
+              value={s.downloads.continueOnStart ?? false}
+              onChange={(v) => save({ downloads: { continueOnStart: v } })}
+            />
+            <Row title={t("Open on")}>
+              <Segmented
+                size="sm"
+                label={t("Open on")}
+                value={s.appearance.startView === "unfinished" ? "unfinished" : "all"}
+                onChange={(v) => save({ appearance: { startView: v } })}
+                options={[
+                  { value: "all", label: t("All downloads") },
+                  { value: "unfinished", label: t("Unfinished") },
+                ]}
+              />
+            </Row>
             <Toggle
               title={mac ? t("Close button keeps ADM in the menu bar") : t("Close button hides to the tray")}
               hint={noTray ? t("Downloads keep running; quit with the power button in the toolbar") : mac ? t("Downloads keep running; quit from the menu bar icon") : t("Downloads keep running; quit from the tray menu")}
@@ -339,6 +435,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             {s.general.showCaptureDialog && (
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
+            <SecondaryDownloadSetting preference={s.downloads.secondaryAction} />
             <Toggle title={t("Show top download pill")} hint={t("OLED black floating pill at the top of the screen when a download starts; hover to expand")} value={s.general.showDownloadPill} onChange={(v) => save({ general: { showDownloadPill: v } })} />
             {s.general.showDownloadPill && <NotchPlacement s={s} />}
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
@@ -346,6 +443,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
             )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
+            {s.general.showCompletionDialog && (
+              <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.completionWindowInBackgroundOnly} onChange={(v) => save({ general: { completionWindowInBackgroundOnly: v } })} />
+            )}
           </Group>
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />
@@ -360,6 +460,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 if (v) void api.removeDeletedFiles().catch(() => {});
               }}
             />
+            <Row title={t("Remove finished downloads from the list")} hint={t("Their files stay, and so do downloads kept with Keep in list")}>
+              <Select
+                label={t("Remove finished downloads from the list")}
+                value={String(s.general.removeFinishedAfterDays ?? 0)}
+                onChange={async (v) => {
+                  await patchSettings({ general: { removeFinishedAfterDays: Number(v) } });
+                  void api.removeOldFinished().catch(() => {});
+                }}
+                options={[
+                  { value: "0", label: t("Never") },
+                  { value: "1", label: t("After a day") },
+                  { value: "7", label: t("After a week") },
+                  { value: "30", label: t("After a month") },
+                ]}
+                width={170}
+              />
+            </Row>
           </Group>
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
@@ -411,6 +528,26 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Toggle title={t("Verify checksums when known")} value={s.downloads.verifyChecksums} onChange={(v) => save({ downloads: { verifyChecksums: v } })} />
             <Toggle title={t("Use server timestamp")} hint={t("Set downloaded file dates from the server when available")} value={s.downloads.useServerTimestamp} onChange={(v) => save({ downloads: { useServerTimestamp: v } })} />
           </Group>
+          <Group title={t("When a download finishes")}>
+            <Toggle title={t("Open finished files")} hint={t("Opens files of these types with their app. The download windows can change it for one download.")} value={s.downloads.openWhenFinished ?? false} onChange={(v) => save({ downloads: { openWhenFinished: v } })} />
+            <Row title={t("File types to open")} hint={t("Programs and scripts never open by themselves.")} align="start">
+              <ChipList
+                values={s.downloads.openTypes ?? []}
+                onChange={(v) => save({ downloads: { openTypes: v } })}
+                label={t("File types to open")}
+                placeholder={t("Add a type, e.g. pdf")}
+                clean={normalizeType}
+                refuse={(v) => (neverOpens(v) ? t("ADM never opens .{type} files by themselves: they could run a program.", { type: v }) : null)}
+              />
+            </Row>
+          </Group>
+          <Group title={t("Archives")}>
+            <Toggle title={t("Extract archives when they finish")} hint={t("ZIP, 7z, RAR and tar files go into a new folder named after the archive, next to it.")} value={s.archives?.autoExtract ?? false} onChange={(v) => save({ archives: { autoExtract: v } })} />
+            <Toggle title={t("Delete the archive after extracting")} hint={t("Only when every file came out. The archive is deleted permanently.")} value={s.archives?.deleteAfter ?? false} onChange={(v) => save({ archives: { deleteAfter: v } })} />
+            <Row title={t("Archive passwords")} hint={t("Tried in this order for encrypted archives.")} align="start">
+              <ChipList values={s.archives?.passwords ?? []} onChange={(v) => save({ archives: { passwords: v } })} label={t("Archive passwords")} placeholder={t("Add a password")} clean={(v) => v} secret />
+            </Row>
+          </Group>
         </>
       );
     case "connection":
@@ -444,6 +581,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Torrents")}>
+          <FolderRow title={t("Folder for torrents")} hint={t("Not set = by category, like other downloads")} value={s.connection.torrentFolder ?? ""} onPick={(v) => save({ connection: { torrentFolder: v } })} />
+          <FolderRow title={t("Watched folder")} hint={t("New .torrent files in it are added and start by themselves")} value={s.connection.torrentWatch ?? ""} onPick={(v) => save({ connection: { torrentWatch: v } })} />
+          <Row title={t("Port for other peers")} hint={t("0 = automatic. Set the port your router or VPN forwards; ADM uses it after a restart")}>
+            <NumberField value={s.connection.torrentPort ?? 0} min={0} max={65535} label={t("Port for other peers")} onCommit={(v) => save({ connection: { torrentPort: v } })} width={90} />
+          </Row>
           <Row title={t("Extra trackers")} hint={t("Added to every torrent next to its own; private torrents keep only theirs")} align="start">
             <ListField value={s.connection.torrentTrackers ?? []} onCommit={(v) => save({ connection: { torrentTrackers: v } })} label={t("Extra trackers")} placeholder="udp://tracker.example.org:1337/announce" rows={3} />
           </Row>
@@ -481,6 +623,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
                 <ListField value={s.proxy.bypass} onCommit={(v) => save({ proxy: { bypass: v } })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
               </Row>
+              {s.proxy.mode === "socks5" && (
+                <Toggle title={t("Use it for torrents too")} hint={t("Connections to peers go through it. Takes effect after a restart.")} value={s.proxy.torrents} onChange={(v) => save({ proxy: { torrents: v } })} />
+              )}
             </>
           )}
         </Group>
@@ -506,6 +651,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 ]}
               />
             </Row>
+            <Toggle title={t("Capture only with the key")} hint={t("Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.")} value={s.capture.holdToCapture} onChange={(v) => save({ capture: { holdToCapture: v } })} />
             <Row title={t("Ignore files smaller than")}>
               <NumberField value={s.capture.minSizeKb} min={0} max={10_000_000} suffix="KB" label={t("Minimum size")} onCommit={(v) => save({ capture: { minSizeKb: v } })} width={120} />
             </Row>
@@ -520,6 +666,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Never capture from")} hint={t("Wildcards allowed")} align="start">
               <ListField value={s.capture.excludedSites} onCommit={(v) => save({ capture: { excludedSites: v } })} label={t("Excluded sites")} rows={2} placeholder="*.example.com" />
             </Row>
+            <Row title={t("Browser sign-in")} hint={t("The cookies and sign-in headers the browser sends with a download, for files that need you signed in")}>
+              <Select
+                label={t("Browser sign-in")}
+                value={s.capture.browserSession ?? "all"}
+                onChange={(v) => save({ capture: { browserSession: v as "all" | "sites" | "off" } })}
+                options={[
+                  { value: "all", label: t("From every site") },
+                  { value: "sites", label: t("Only from the sites below") },
+                  { value: "off", label: t("From no site") },
+                ]}
+              />
+            </Row>
+            {s.capture.browserSession === "sites" && (
+              <Row title={t("Sites that may sign in")} hint={t("The page or the file's address; wildcards allowed")} align="start">
+                <ListField value={s.capture.sessionSites ?? []} onCommit={(v) => save({ capture: { sessionSites: v } })} label={t("Sites that may sign in")} rows={2} placeholder="*.example.com" />
+              </Row>
+            )}
           </Group>
           <Group title={t("Video button")}>
             <Toggle title={t("Show “Download video” on web pages")} value={s.capture.videoButton} onChange={(v) => save({ capture: { videoButton: v } })} />
@@ -566,6 +729,12 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Queue finished sound")}>
               <SoundSelect label={t("Queue finished sound")} kind="queue" file={s.sounds.customQueue} value={s.sounds.customQueue ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customQueue: v === "custom" ? (file ?? s.sounds.customQueue) : "" } })} />
             </Row>
+            <Toggle title={t("Download added")} value={s.sounds.onAdded ?? false} onChange={(v) => save({ sounds: { onAdded: v } })} />
+            {s.sounds.onAdded && (
+              <Row title={t("Download added sound")}>
+                <SoundSelect label={t("Download added sound")} kind="added" file={s.sounds.customAdded ?? ""} value={s.sounds.customAdded ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customAdded: v === "custom" ? (file ?? s.sounds.customAdded ?? "") : "" } })} />
+              </Row>
+            )}
             <Row title={t("Volume")}>
               <div className="inline">
                 <Slider value={s.sounds.volume} label={t("Volume")} onChange={(v) => save({ sounds: { volume: v } })} />
@@ -580,6 +749,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     case "security":
       return (
         <Group title={t("Scan finished downloads")}>
+          {IS_WINDOWS && (
+            <Toggle title={t("Mark files as downloaded from the internet")} hint={t("Windows SmartScreen and Office then check them before they open")} value={s.downloads.markOfTheWeb} onChange={(v) => save({ downloads: { markOfTheWeb: v } })} />
+          )}
           <Toggle title={t("Scan with an antivirus")} value={s.antivirus.enabled} onChange={(v) => save({ antivirus: { enabled: v } })} />
           <Row title={t("Scanner")}>
             <Select
@@ -619,6 +791,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return <Advanced s={s} />;
     case "shortcuts":
       return <Shortcuts />;
+    case "statistics":
+      return <StatisticsSection />;
     case "about":
       return <About />;
     default:
@@ -626,9 +800,37 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
   }
 }
 
+function SecondaryDownloadSetting({ preference }: { preference?: Settings["downloads"]["secondaryAction"] }) {
+  const queues = useApp((state) => state.queues);
+  const title = t("Second button in download windows");
+  const options = [
+    { value: "later", label: t("Download later") },
+    { value: "queuePicker", label: t("Add to queue") },
+    ...queues.map((q) => ({ value: `queue:${q.id}`, label: t("Add to {queue}", { queue: displayName(q.name) }) })),
+  ];
+  const selected = preference?.type === "queue" ? `queue:${preference.queueId}` : preference?.type ?? "later";
+  const fallback = queues.length ? "queuePicker" : "later";
+  return (
+    <Row title={title}>
+      <Select
+        label={title}
+        options={options}
+        value={options.some((option) => option.value === selected) ? selected : fallback}
+        onChange={(value) => {
+          const secondaryAction: Settings["downloads"]["secondaryAction"] = value === "later" || value === "queuePicker"
+            ? { type: value }
+            : { type: "queue", queueId: value.slice("queue:".length) };
+          save({ downloads: { secondaryAction } });
+        }}
+        width={200}
+      />
+    </Row>
+  );
+}
+
 // ---- sections with more logic -------------------------------------------------------
 
-const ACCENTS = [
+export const ACCENTS = [
   ["adm", "ADM", "#6461f2", "#5653ea"],
   ["cyan", tk("Cyan"), "#36c5e6", "#0b7fa0"],
   ["emerald", tk("Emerald"), "#2fc489", "#087f53"],
@@ -720,6 +922,60 @@ function CustomAccent({
   );
 }
 
+/** The first browser extension that draws the small button on videos. */
+const COMPACT_BUTTON_FROM = "1.2.14";
+
+/**
+ * The button the browser extension puts on videos (#215): the "Download" pill or a small round
+ * ADM icon. An older extension doesn't know the small one, so it waits for the extension's
+ * next update.
+ */
+function VideoButtonLook({ s }: { s: Settings }) {
+  const { status } = useExtensionStatus(5000);
+  const version = status?.extensionVersion ?? "";
+  const ready = !!version && !versionNewer(COMPACT_BUTTON_FROM, version);
+  const style = s.capture.videoButtonStyle === "compact" ? "compact" : "full";
+  const cards = [
+    ["full", t("Download button")],
+    ["compact", t("Small ADM icon")],
+  ] as const;
+  return (
+    <Group title={t("Button on videos")}>
+      <div className="themes">
+        {cards.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            className={`tcard${style === v ? " on" : ""}`}
+            aria-pressed={style === v}
+            disabled={!ready && v !== style}
+            onClick={() => save({ capture: { videoButtonStyle: v } })}
+          >
+            <span className="tprev vprev" aria-hidden="true">
+              {v === "full" ? (
+                <span className="vprev__btn vprev__pill">
+                  <LogoMark size={13} /> {t("Download")} <Icon name="chevron-down" size={11} />
+                </span>
+              ) : (
+                <span className="vprev__btn vprev__round">
+                  <LogoMark size={15} />
+                </span>
+              )}
+            </span>
+            {label}
+          </button>
+        ))}
+      </div>
+      {!ready && (
+        <p className="vprev__soon">
+          <Icon name="info" size={14} />
+          {t("Update the browser extension to use the small icon.")}
+        </p>
+      )}
+    </Group>
+  );
+}
+
 function Appearance({ s }: { s: Settings }) {
   const light = document.documentElement.dataset.theme === "light";
   // The custom accent starts from the preset in use, so picking "Custom" changes nothing yet.
@@ -727,6 +983,9 @@ function Appearance({ s }: { s: Settings }) {
   const custom = parseHex(s.appearance.customAccent) ?? (light ? preset[3] : preset[2]);
   const customOn = s.appearance.accent === "custom";
   const saved = s.appearance.savedColors ?? [];
+  // Lightweight mode overrides glass, material and motion: their switches show it, and keep
+  // their own values for when it's off again.
+  const lightweight = !!s.appearance.lightweight;
   const themes = [
     ["light", t("Light"), "pv-light"],
     ["dark", t("Dark"), "pv-dark"],
@@ -735,6 +994,10 @@ function Appearance({ s }: { s: Settings }) {
   return (
     <>
       <p className="lead">{t("Changes apply instantly. ADM follows your system theme unless you pick one.")}</p>
+      {/* #396: for older graphics cards and slow PCs, one switch near the top rather than four further down. */}
+      <Group>
+        <Toggle title={t("Lightweight mode")} hint={t("For older graphics cards and slow PCs: no glass, shadows or animations")} value={lightweight} onChange={(v) => save({ appearance: { lightweight: v } })} />
+      </Group>
       <Group title={t("Theme")}>
         <div className="themes">
           {themes.map(([v, label, cls]) => (
@@ -796,15 +1059,19 @@ function Appearance({ s }: { s: Settings }) {
           <p className="accents__note">{t("Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.")}</p>
         </div>
       </Group>
+      <VideoButtonLook s={s} />
       <div className="twocol">
         <Group title={t("Materials & motion")}>
-          <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
-          <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
+          <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency && !lightweight} disabled={lightweight} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
+          <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial && !lightweight} disabled={lightweight} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
+          {/* Linux (#236): GTK gives a window its title bar when it's created, so the main window opens again with it. */}
+          <Toggle title={t("System title bar")} hint={IS_LINUX ? t("The system's own title bar and window frame instead of ADM's. The main window reopens to apply it.") : t("The system's own title bar and window frame instead of ADM's")} value={!!s.appearance.systemTitleBar} onChange={(v) => save({ appearance: { systemTitleBar: v } })} />
           <Row title={t("Motion")}>
             <Segmented
               size="sm"
               label={t("Motion")}
-              value={s.appearance.motion}
+              disabled={lightweight}
+              value={lightweight ? "reduced" : s.appearance.motion}
               onChange={(v) => save({ appearance: { motion: v } })}
               options={[
                 { value: "system", label: t("System") },
@@ -815,8 +1082,22 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Layout")}>
+          <Row title={t("Interface size")} hint={t("Zooms all of ADM's windows, apart from the system's display scaling")}>
+            <Select
+              label={t("Interface size")}
+              value={s.appearance.uiScale ?? 100}
+              onChange={(v) => save({ appearance: { uiScale: v } })}
+              options={UI_SCALES.map((n) => ({ value: n as number, label: new Intl.NumberFormat(getLocale(), { style: "percent" }).format(n / 100) }))}
+              width={110}
+            />
+          </Row>
+          <Row title={t("Font")} hint={t("The name of a font installed on this computer. Empty = ADM's own")}>
+            <div className="field--font">
+              <TextField value={s.appearance.uiFont ?? ""} onCommit={(v) => save({ appearance: { uiFont: v.trim() } })} label={t("Font")} placeholder="Inter" />
+            </div>
+          </Row>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
-          <Toggle title={t("Categories in the sidebar")} hint={t("To save everything into one folder, turn off Sort into category folders in Downloads")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
+          <Toggle title={t("Show categories")} hint={t("In the sidebar, the download windows and the list. To save everything into one folder, also turn off Sort into category folders in Downloads.")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
           <Row title={t("Row density")} hint={t("Compact fits ~45% more rows")}>
             <Segmented
               size="sm"
@@ -834,6 +1115,49 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
       </div>
+      <Group title={t("Toolbar buttons")}>
+        {/* Each with its toolbar icon, to tell which button it is (#224). */}
+        {TOOLBAR_TOOLS.map(([id, label, icon]) => {
+          const hidden = s.appearance.hiddenTools ?? [];
+          return (
+            <Row
+              key={id}
+              title={
+                <span className="inline">
+                  <Icon name={icon} size={16} /> {t(label)}
+                </span>
+              }
+            >
+              <Switch
+                checked={!hidden.includes(id)}
+                label={t(label)}
+                onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
+          );
+        })}
+      </Group>
+      <Group title={t("Sidebar sections")}>
+        {SIDEBAR_SECTIONS.map(([id, label, icon]) => {
+          const hidden = s.appearance.hiddenSidebar ?? [];
+          return (
+            <Row
+              key={id}
+              title={
+                <span className="inline">
+                  <Icon name={icon} size={16} /> {t(label)}
+                </span>
+              }
+            >
+              <Switch
+                checked={!hidden.includes(id)}
+                label={t(label)}
+                onChange={(v) => save({ appearance: { hiddenSidebar: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
+          );
+        })}
+      </Group>
     </>
   );
 }
@@ -846,6 +1170,23 @@ function SpeedQueues({ s }: { s: Settings }) {
         <Toggle title={t("Limit total download speed")} hint={IS_MAC ? t("Quick toggle: ⌘L or the toolbar") : t("Quick toggle: Ctrl+L or the toolbar")} value={s.downloads.speedLimiterEnabled} onChange={(v) => save({ downloads: { speedLimiterEnabled: v } })} />
         <Row title={t("Limit")}>
           <RateField value={s.downloads.speedLimit} onCommit={(v) => save({ downloads: { speedLimit: v } })} label={t("Speed limit")} width={150} />
+        </Row>
+        <Row title={t("Quick limits")} hint={t("In the Limit menu of the status bar")}>
+          <div className="inline">
+            {[0, 1, 2].map((i) => {
+              const saved = s.downloads.speedPresets ?? [10 << 20, 2 << 20, 256 << 10];
+              const presets = [0, 1, 2].map((j) => saved[j] ?? 0);
+              return (
+                <RateField
+                  key={i}
+                  value={presets[i] ?? 0}
+                  onCommit={(v) => save({ downloads: { speedPresets: presets.map((p, j) => (j === i ? v : p)) } })}
+                  label={t("Quick limits")}
+                  width={110}
+                />
+              );
+            })}
+          </div>
         </Row>
       </Group>
       <Group title={t("Queues")}>
@@ -942,8 +1283,17 @@ export function IntegrationList({ status }: { status: IntegrationStatus | null }
 }
 
 function BrowserIntegration() {
-  const { status, busy, repair } = useIntegration();
+  const { status: loaded, busy, repair } = useIntegration();
   const live = useExtensionStatus();
+  // The banner, the guide and the browsers all show the status polled every 2 s (#291): the
+  // banner used to keep what it read when the page opened.
+  const status = live.status ?? loaded;
+  // The repaired status comes back from the repair; read the live one again right away so it
+  // doesn't show the old one until the next tick.
+  const repairNow = async () => {
+    await repair();
+    live.refresh();
+  };
   return (
     <>
       <p className="lead">{t("The ADM extension hands downloads and videos to this app through a native messaging host.")}</p>
@@ -963,20 +1313,23 @@ function BrowserIntegration() {
                 ? t("This one was added by hand and doesn't update by itself. ADM's extension is now in the Chrome Web Store: remove this one and add it from the store (steps below).")
                 : t("Browsers don't reload an unpacked extension's files by themselves. Click ↻ Reload next to ADM on the extensions page, or restart the browser; if it stays old, remove it and load it again from the folder below.")
               : status?.lastSeen
-                ? t("Last message {date}", { date: formatDate(status.lastSeen) })
+                ? (
+                    <span data-tip={t("{date} · The extension checks in about once a minute while the browser is open, also when nothing is downloading.", { date: formatDate(status.lastSeen) })}>
+                      {t("Last contact from the extension: {when}", { when: formatAgo(status.lastSeen) })}
+                    </span>
+                  )
                 : t("Install the extension, then open any web page.")}
           </div>
         </div>
         <span className="spacer" />
-        {needsRepair(status) && (
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={repair}>
-            <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
-          </button>
-        )}
+        {/* Always there: the extension sends people here to click it, whatever ADM thinks (#432). */}
+        <button type="button" className={`btn${needsRepair(status) ? " btn--primary" : ""}`} disabled={busy} onClick={() => void repairNow()}>
+          <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
+        </button>
       </div>
       <div className="group">
         <div className="group__t">{t("Install the extension")}</div>
-        <BrowserConnect status={live.status ?? status} connected={live.connected} hideOwnStatus />
+        <BrowserConnect status={status} connected={live.connected} hideOwnStatus />
       </div>
       <div className="group">
         <div className="group__t">{t("Browsers")}</div>
@@ -1130,9 +1483,15 @@ function Video({ s }: { s: Settings }) {
         </Row>
         <Toggle title={t("Embed subtitles")} value={s.video.embedSubtitles} onChange={(v) => save({ video: { embedSubtitles: v } })} />
         <Toggle title={t("Save subtitles as files")} hint={t("Next to the video, as .srt or .vtt")} value={s.video.writeSubtitles ?? false} onChange={(v) => save({ video: { writeSubtitles: v } })} />
+        {s.video.writeSubtitles && (
+          <Row title={t("Subtitle files")} hint={t("SRT plays in almost every player")}>
+            <Segmented size="sm" label={t("Subtitle files")} value={s.video.subtitleFormat ?? "srt"} onChange={(v) => save({ video: { subtitleFormat: v } })} options={[{ value: "srt", label: "SRT" }, { value: "original", label: t("Original") }]} />
+          </Row>
+        )}
         <Row title={t("Subtitle languages")} hint={t("e.g. en.*, cs, all")}>
           <TextField value={s.video.subtitleLangs} onCommit={(v) => save({ video: { subtitleLangs: v } })} label={t("Subtitle languages")} mono />
         </Row>
+        <Toggle title={t("Auto-generated subtitles")} hint={t("When a video has none in these languages")} value={s.video.autoSubtitles ?? false} onChange={(v) => save({ video: { autoSubtitles: v } })} />
         <Toggle title={t("Embed thumbnail")} value={s.video.embedThumbnail} onChange={(v) => save({ video: { embedThumbnail: v } })} />
         <Toggle title={t("Embed metadata")} value={s.video.embedMetadata} onChange={(v) => save({ video: { embedMetadata: v } })} />
         <Toggle title={t("Embed chapters")} value={s.video.embedChapters} onChange={(v) => save({ video: { embedChapters: v } })} />
@@ -1163,6 +1522,7 @@ function Video({ s }: { s: Settings }) {
           <TextField value={s.video.fileTemplate} onCommit={(v) => save({ video: { fileTemplate: v } })} label={t("File name template")} mono />
         </Row>
         <Toggle title={t("Number playlist videos")} hint={t("Starts each file name with the video's position in the playlist: 01 - Title")} value={s.video.numberPlaylistVideos} onChange={(v) => save({ video: { numberPlaylistVideos: v } })} />
+        <Toggle title={t("Put playlists in their own folder")} hint={t("Named after the playlist, inside the download folder")} value={s.video.playlistFolder ?? false} onChange={(v) => save({ video: { playlistFolder: v } })} />
       </Group>
       <Group title={t("Custom tool paths")}>
         <Row title="yt-dlp" hint={t("Empty = managed by ADM")}>
@@ -1187,7 +1547,7 @@ function SchedulerShortcut() {
       <p className="lead">{t("Queues start, stop and run an action on their own schedule.")}</p>
       <Group>
         {queues.map((q) => (
-          <Row key={q.id} title={displayName(q.name)} hint={q.schedule.enabled ? `${scheduleSummary(q)}${next.find(([id]) => id === q.id)?.[1] ? ` · ${t("next {time}", { time: next.find(([id]) => id === q.id)?.[1] ?? "" })}` : ""}` : t("Not scheduled")}>
+          <Row key={q.id} title={displayName(q.name)} hint={q.schedule.enabled ? `${scheduleSummary(q)}${next.find(([id]) => id === q.id)?.[1] ? ` · ${t("next {time}", { time: formatScheduleDateTime(next.find(([id]) => id === q.id)?.[1] ?? "") })}` : ""}` : t("Not scheduled")}>
             <span className={`badge ${q.running ? "badge--accent" : q.schedule.enabled ? "badge--info" : ""}`}>{q.running ? t("Running") : q.schedule.enabled ? t("Scheduled") : t("Manual")}</span>
           </Row>
         ))}
@@ -1281,8 +1641,30 @@ function Advanced({ s }: { s: Settings }) {
   );
 }
 
+/** A setting whose value is text to copy: an MCP config, a command. */
+function CodeRow({ title, hint, code }: { title: string; hint?: ReactNode; code: string }) {
+  const copy = async () => {
+    if (await copyText(code)) toast(t("Copied"), { kind: "success", ms: 2200 });
+  };
+  return (
+    <div className="srow srow--code">
+      <div className="srow__txt">
+        <div className="srow__t1">{title}</div>
+        {hint && <div className="srow__t2">{hint}</div>}
+        <div className="codebox">
+          <pre className="codebox__text">{code}</pre>
+          <button type="button" className="btn btn--sm codebox__copy" onClick={() => void copy()}>
+            <Icon name="copy" size={14} /> {t("Copy")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const SHORTCUTS: [string, string][] = [
   ["Ctrl N", tk("Add URL")],
+  ["Ctrl V", tk("Add the copied links")],
   ["Ctrl K / Ctrl F", tk("Search")],
   ["Ctrl A", tk("Select all")],
   ["Space", tk("Pause / resume selected")],
@@ -1293,6 +1675,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl L", tk("Toggle speed limiter")],
   ["Ctrl ,", tk("Settings")],
   ["Ctrl Shift M", tk("Mini window")],
+  ["Ctrl + / Ctrl - / Ctrl 0", tk("Bigger / smaller interface / back to its size")],
   ["↑ ↓ Home End", tk("Move selection (Shift extends)")],
   ["Esc", tk("Close dialog / clear search")],
 ];
@@ -1324,7 +1707,7 @@ function About() {
   return (
     <div className="about">
       <BrandTile size={72} />
-      <h2>ADM — Ali Download Manager</h2>
+      <h2>ADM</h2>
       <p className="text-secondary">{t("Version {version}", { version })}</p>
       <div className="inline" style={{ justifyContent: "center" }}>
         <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
@@ -1334,7 +1717,26 @@ function About() {
           <Icon name="star" size={15} /> {t("What's new")}
         </button>
       </div>
-      <p className="lead">{t("Ali Download Manager — a fast multi-connection download manager with browser integration, video downloading, queues, a scheduler and a site grabber.")}</p>
+      <p className="lead">{t("Ali Download Manager. A fast multi-connection download manager with browser integration, video downloading, queues, a scheduler and a site grabber.")}</p>
+      <p className="t-small text-tertiary">{t("Inter and JetBrains Mono are used under the SIL Open Font License. yt-dlp, ffmpeg and librqbit are separate projects under their own licenses.")}</p>
     </div>
+  );
+}
+
+/** A folder that can be left unset. */
+function FolderRow({ title, hint, value, onPick }: { title: string; hint: string; value: string; onPick: (dir: string) => void }) {
+  return (
+    <Row title={title} hint={value || hint}>
+      <div className="folder-row">
+        {value && (
+          <button type="button" className="btn btn--ghost" onClick={() => onPick("")}>
+            {t("Remove")}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => void pickFolder(value || undefined).then((p) => p && onPick(p))}>
+          <Icon name="folder-open" size={15} /> {t("Change…")}
+        </button>
+      </div>
+    </Row>
   );
 }

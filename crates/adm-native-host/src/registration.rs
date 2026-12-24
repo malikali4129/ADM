@@ -56,6 +56,8 @@ pub enum Browser {
     Opera,
     /// Helium (imput), Chromium-based.
     Helium,
+    /// Thorium (Alex313031), Chromium-based, in its own "Thorium" folders (#219).
+    Thorium,
     Firefox,
     /// Zen Browser, Firefox-based: Firefox's extension and Firefox's native messaging locations.
     Zen,
@@ -65,13 +67,14 @@ pub enum Browser {
 }
 
 impl Browser {
-    pub const ALL: [Browser; 11] = [
+    pub const ALL: [Browser; 12] = [
         Browser::Chrome,
         Browser::Edge,
         Browser::Brave,
         Browser::Vivaldi,
         Browser::Opera,
         Browser::Helium,
+        Browser::Thorium,
         Browser::Chromium,
         Browser::ChromeForTesting,
         Browser::Firefox,
@@ -90,6 +93,7 @@ impl Browser {
             Browser::Vivaldi => "vivaldi",
             Browser::Opera => "opera",
             Browser::Helium => "helium",
+            Browser::Thorium => "thorium",
             Browser::Firefox => "firefox",
             Browser::Zen => "zen",
             Browser::Waterfox => "waterfox",
@@ -106,6 +110,7 @@ impl Browser {
             Browser::Vivaldi => "Vivaldi",
             Browser::Opera => "Opera",
             Browser::Helium => "Helium",
+            Browser::Thorium => "Thorium",
             Browser::Firefox => "Mozilla Firefox",
             Browser::Zen => "Zen Browser",
             Browser::Waterfox => "Waterfox",
@@ -137,6 +142,7 @@ impl FromStr for Browser {
             "vivaldi" => Browser::Vivaldi,
             "opera" => Browser::Opera,
             "helium" => Browser::Helium,
+            "thorium" => Browser::Thorium,
             "firefox" | "mozilla" => Browser::Firefox,
             "zen" | "zen-browser" => Browser::Zen,
             "waterfox" | "waterfox-g" => Browser::Waterfox,
@@ -373,6 +379,9 @@ mod platform {
             // Chromium's key under Helium's company and product name ("imput", "Helium"), from
             // imputnet/helium-windows patches/helium/windows/change-branding.patch.
             Browser::Helium => &["imput\\Helium"],
+            // Thorium's product path is "Thorium" (its profile is %LOCALAPPDATA%\Thorium\User Data),
+            // and Chromium names the key after it.
+            Browser::Thorium => &["Thorium"],
             // Gecko reads `Software\Mozilla\NativeMessagingHosts` (NativeManifests.sys.mjs); Zen
             // doesn't change it (zen-browser/desktop#10622: it uses Firefox's locations).
             // Waterfox keeps Gecko's REGPATH "Software\Mozilla" (BrowserWorks/waterfox
@@ -423,6 +432,7 @@ mod platform {
             Browser::Vivaldi => local.map(|d| d.join("Vivaldi\\User Data")),
             Browser::Opera => roaming.map(|d| d.join("Opera Software\\Opera Stable")),
             Browser::Helium => local.map(|d| d.join("imput\\Helium\\User Data")),
+            Browser::Thorium => local.map(|d| d.join("Thorium\\User Data")),
             Browser::Firefox => roaming.map(|d| d.join("Mozilla\\Firefox")),
             Browser::Zen => roaming.map(|d| d.join("zen")),
             Browser::Waterfox => roaming.map(|d| d.join("Waterfox")),
@@ -592,6 +602,7 @@ mod platform {
                 // Helium's product dir (helium-macos change-product-dir-name.patch); it also
                 // falls back to Chrome's directory (helium scan-chrome-native-messaging-hosts.patch).
                 Browser::Helium => (base.join("net.imput.helium"), vec![nmh("net.imput.helium")]),
+                Browser::Thorium => (base.join("Thorium"), vec![nmh("Thorium")]),
                 Browser::Firefox => (base.join("Firefox"), vec![nmh("Mozilla")]),
                 // Zen keeps its profiles in "zen" but reads Firefox's NativeMessagingHosts.
                 Browser::Zen => (base.join("zen"), vec![nmh("Mozilla")]),
@@ -629,6 +640,8 @@ mod platform {
                     config.join("net.imput.helium"),
                     vec![nmh("net.imput.helium")],
                 ),
+                // ~/.config/thorium, as the report in #219 found (and its workaround used).
+                Browser::Thorium => (config.join("thorium"), vec![nmh("thorium")]),
                 Browser::Firefox => (
                     home.join(".mozilla/firefox"),
                     vec![home.join(".mozilla/native-messaging-hosts")],
@@ -719,7 +732,7 @@ mod platform {
             Browser::Firefox => "org.mozilla.firefox",
             Browser::Zen => "app.zen_browser.zen",
             Browser::Waterfox => "net.waterfox.waterfox",
-            Browser::ChromeForTesting | Browser::Helium => return None,
+            Browser::ChromeForTesting | Browser::Helium | Browser::Thorium => return None,
         })
     }
 
@@ -790,7 +803,7 @@ mod platform {
             st.note = Some("home directory not found".into());
             return st;
         };
-        st.installed = profile.exists() || other_profiles(b, loc).iter().any(|p| p.exists());
+        st.installed = in_use(&profile) || other_profiles(b, loc).iter().any(|p| in_use(p));
         st.location = nmh_dirs[0].to_string_lossy().into();
         for d in &nmh_dirs {
             let f = d.join(manifest_name());
@@ -888,9 +901,44 @@ pub fn status(browsers: &[Browser], host_path: &Path, loc: &Locations) -> Vec<Br
         .collect()
 }
 
+/// A browser's folder that holds only native messaging manifests isn't a browser: other download
+/// managers write theirs for browsers that aren't there (#418, found in PR #477).
+#[cfg(any(not(windows), test))]
+fn in_use(profile: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(profile) else {
+        return profile.exists();
+    };
+    let mut names = entries.flatten().map(|e| e.file_name()).peekable();
+    names.peek().is_none()
+        || names.any(|n| {
+            !n.eq_ignore_ascii_case("NativeMessagingHosts")
+                && !n.eq_ignore_ascii_case("native-messaging-hosts")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser's folder as it is once the browser has run.
+    #[cfg(not(windows))]
+    fn used(profile: &Path) {
+        fs::create_dir_all(profile).unwrap();
+        fs::write(profile.join("Local State"), "{}").unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_only_other_programs_manifests_is_no_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("google-chrome");
+        assert!(!in_use(&profile));
+        fs::create_dir_all(&profile).unwrap();
+        assert!(in_use(&profile), "a new, empty one counts");
+        fs::create_dir_all(profile.join("NativeMessagingHosts")).unwrap();
+        assert!(!in_use(&profile));
+        fs::write(profile.join("Local State"), "{}").unwrap();
+        assert!(in_use(&profile));
+    }
 
     #[test]
     fn manifests() {
@@ -1044,7 +1092,7 @@ mod tests {
         register(&opts).unwrap();
         assert!(!home.join(".config/BraveSoftware").exists());
         // A regular install next to the snap is served as usual.
-        fs::create_dir_all(home.join(".config/BraveSoftware/Brave-Browser")).unwrap();
+        used(&home.join(".config/BraveSoftware/Brave-Browser"));
         let st = &status(&[Browser::Brave], &host, &loc)[0];
         assert!(st.installed && st.supported && st.note.is_none(), "{st:?}");
         // Chrome has no snap: nothing changes for it.
@@ -1061,7 +1109,7 @@ mod tests {
         let host = dir.path().join(crate::HOST_BINARY_NAME);
         fs::write(&host, b"").unwrap();
         let home = dir.path().join("home");
-        fs::create_dir_all(home.join(".waterfox")).unwrap();
+        used(&home.join(".waterfox"));
         let loc = Locations {
             home: Some(home.clone()),
             ..Default::default()
@@ -1146,6 +1194,42 @@ mod tests {
         }
     }
 
+    /// #219: Thorium reads its own folder (`~/.config/thorium` on Linux), not Chrome's or Brave's.
+    #[test]
+    fn thorium_registers_where_it_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::write(&host, b"").unwrap();
+        let unique = format!("Software\\ADMTestTh{}", std::process::id());
+        let loc = Locations {
+            manifest_dir: Some(dir.path().join("nm")),
+            home: Some(dir.path().join("home")),
+            registry_root: Some(unique.clone()),
+        };
+        let mut opts = RegisterOptions::new(&host);
+        opts.browsers = vec![Browser::Thorium];
+        opts.locations = loc.clone();
+        let st = register(&opts).unwrap();
+        assert!(st[0].registered && st[0].points_to_this_host, "{:?}", st[0]);
+        assert_eq!(st[0].allowed, vec![chrome_origin(CHROME_EXTENSION_ID)]);
+        let place = if cfg!(windows) {
+            "Thorium\\NativeMessagingHosts"
+        } else if cfg!(target_os = "macos") {
+            "Thorium/NativeMessagingHosts"
+        } else {
+            "thorium/NativeMessagingHosts"
+        };
+        assert!(st[0].location.contains(place), "{}", st[0].location);
+        assert_eq!("Thorium".parse::<Browser>().unwrap(), Browser::Thorium);
+        let st = unregister(&[Browser::Thorium], &loc).unwrap();
+        assert!(!st[0].registered, "{st:?}");
+        #[cfg(windows)]
+        {
+            let _ =
+                winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey_all(&unique);
+        }
+    }
+
     /// Zen 1.18.6b+ and Firefox 147+ keep fresh profiles in `~/.config/zen` and
     /// `~/.config/mozilla/firefox` (no `~/.zen` / `~/.mozilla/firefox`). They still count as
     /// installed, so Repair (no explicit browsers) writes the manifest they read in
@@ -1169,7 +1253,7 @@ mod tests {
         opts.locations = loc.clone();
         for profile in [".config/zen", ".config/mozilla/firefox"] {
             let _ = fs::remove_dir_all(&home);
-            fs::create_dir_all(home.join(profile)).unwrap();
+            used(&home.join(profile));
             register(&opts).unwrap();
             assert!(manifest.is_file(), "{profile}: manifest not written");
             let b = if profile.ends_with("zen") {
@@ -1209,7 +1293,7 @@ mod tests {
         };
 
         // Only Brave Origin: registered there, no Brave folder created.
-        fs::create_dir_all(&origin).unwrap();
+        used(&origin);
         register(&opts).unwrap();
         assert!(manifest(&origin).is_file());
         assert!(!brave.exists(), "nothing created for plain Brave");
@@ -1220,7 +1304,7 @@ mod tests {
         );
 
         // Both: both folders get the manifest; unregistering removes both.
-        fs::create_dir_all(&brave).unwrap();
+        used(&brave);
         register(&opts).unwrap();
         assert!(manifest(&brave).is_file() && manifest(&origin).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();
@@ -1260,7 +1344,7 @@ mod tests {
             root.join("NativeMessagingHosts")
                 .join(format!("{HOST_NAME}.json"))
         };
-        fs::create_dir_all(&dev).unwrap();
+        used(&dev);
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1303,7 +1387,7 @@ mod tests {
         };
 
         // Only Brave Origin Nightly installed: registered there without creating other dirs.
-        fs::create_dir_all(&origin_nightly).unwrap();
+        used(&origin_nightly);
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1319,7 +1403,7 @@ mod tests {
         );
 
         // Both Nightly channels installed: both get manifests, unregister removes both.
-        fs::create_dir_all(&browser_nightly).unwrap();
+        used(&browser_nightly);
         register(&opts).unwrap();
         assert!(manifest(&origin_nightly).is_file() && manifest(&browser_nightly).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();

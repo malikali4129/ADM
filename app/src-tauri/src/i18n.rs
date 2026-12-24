@@ -41,13 +41,20 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "ru" => 10,
         "vi" => 11,
         "pt" => 12,
+        "ja" => 13,
+        "el" => 14,
+        "fa" => 15,
+        "bn" => 16,
+        "hy" => 17,
+        "pl" => 18,
+        "zh-TW" => 19,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil).
-const TEXTS: &[[&str; 13]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Polish, Traditional Chinese.
+const TEXTS: &[[&str; 20]] = &[
     [
         "Open ADM",
         "Otevřít ADM",
@@ -62,6 +69,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Открыть ADM",
         "Mở ADM",
         "Abrir ADM",
+        "ADM を開く",
+        "Άνοιγμα ADM",
+        "باز کردن ADM",
+        "ADM খুলুন",
+        "Բացել ADM-ը",
+        "Otwórz ADM",
+        "開啟 ADM",
     ],
     [
         "Add URL…",
@@ -77,6 +91,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Добавить URL…",
         "Thêm URL…",
         "Adicionar URL…",
+        "URL を追加…",
+        "Προσθήκη URL…",
+        "افزودن نشانی…",
+        "URL যোগ করুন…",
+        "Ավելացնել URL…",
+        "Dodaj adres URL…",
+        "新增 URL…",
     ],
     [
         "Pause all",
@@ -92,6 +113,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Приостановить все",
         "Tạm dừng tất cả",
         "Pausar tudo",
+        "すべて一時停止",
+        "Παύση όλων",
+        "توقف موقت همه",
+        "সবগুলোতে বিরতি দিন",
+        "Դադարեցնել բոլորը",
+        "Wstrzymaj wszystkie",
+        "全部暫停",
     ],
     [
         "Resume all",
@@ -107,6 +135,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Продолжить все",
         "Tiếp tục tất cả",
         "Retomar tudo",
+        "すべて再開",
+        "Συνέχιση όλων",
+        "ادامه همه",
+        "সব আবার শুরু করুন",
+        "Շարունակել բոլորը",
+        "Wznów wszystkie",
+        "全部繼續",
     ],
     [
         "Speed limiter",
@@ -122,6 +157,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Ограничитель скорости",
         "Giới hạn tốc độ",
         "Limitador de velocidade",
+        "速度制限",
+        "Περιορισμός ταχύτητας",
+        "محدودکننده سرعت",
+        "গতিসীমা",
+        "Արագության սահմանափակիչ",
+        "Ogranicznik prędkości",
+        "限速",
     ],
     [
         "Mini window",
@@ -137,6 +179,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Мини-окно",
         "Cửa sổ thu gọn",
         "Minijanela",
+        "ミニウィンドウ",
+        "Μικρό παράθυρο",
+        "پنجره کوچک",
+        "মিনি উইন্ডো",
+        "Փոքր պատուհան",
+        "Miniokno",
+        "迷你視窗",
     ],
     [
         "Drop zone",
@@ -152,6 +201,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Зона перетаскивания",
         "Vùng kéo thả",
         "Área de soltar",
+        "ドロップゾーン",
+        "Ζώνη απόθεσης",
+        "ناحیه رهاسازی",
+        "ড্রপ জোন",
+        "Քաշելու գոտի",
+        "Strefa upuszczania",
+        "拖放區",
     ],
     [
         "Hide tray icon",
@@ -167,6 +223,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Скрыть значок в трее",
         "Ẩn biểu tượng khay hệ thống",
         "Ocultar ícone da bandeja",
+        "トレイアイコンを隠す",
+        "Απόκρυψη εικονιδίου περιοχής ειδοποιήσεων",
+        "پنهان کردن آیکون سینی سیستم",
+        "ট্রে আইকন লুকান",
+        "Թաքցնել ծանուցումների տարածքի պատկերակը",
+        "Ukryj ikonę w zasobniku",
+        "隱藏托盤圖示",
     ],
     [
         "Hide menu bar icon",
@@ -182,6 +245,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Скрыть значок в строке меню",
         "Ẩn biểu tượng thanh menu",
         "Ocultar ícone da barra de menus",
+        "メニューバーアイコンを隠す",
+        "Απόκρυψη εικονιδίου γραμμής μενού",
+        "پنهان کردن آیکون نوار منو",
+        "মেনু বারের আইকন লুকান",
+        "Թաքցնել ընտրացանկի տողի պատկերակը",
+        "Ukryj ikonę na pasku menu",
+        "隱藏選單欄圖示",
     ],
     [
         "Quit ADM",
@@ -197,6 +267,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Выйти из ADM",
         "Thoát ADM",
         "Sair do ADM",
+        "ADM を終了",
+        "Έξοδος από το ADM",
+        "خروج از ADM",
+        "ADM বন্ধ করুন",
+        "Փակել ADM-ը",
+        "Zakończ ADM",
+        "退出 ADM",
     ],
     [
         "ADM — idle",
@@ -212,6 +289,13 @@ const TEXTS: &[[&str; 13]] = &[
         "ADM — ничего не скачивается",
         "ADM — đang rảnh",
         "ADM — ocioso",
+        "ADM — 待機中",
+        "ADM — σε αδράνεια",
+        "ADM — آماده به کار",
+        "ADM — নিষ্ক্রিয়",
+        "ADM — սպասման մեջ",
+        "ADM — bezczynny",
+        "ADM — 空閒",
     ],
     [
         "ADM — {count} downloading · {speed}",
@@ -227,6 +311,13 @@ const TEXTS: &[[&str; 13]] = &[
         "ADM — скачивается {count} · {speed}",
         "ADM — {count} đang tải · {speed}",
         "ADM — {count} baixando · {speed}",
+        "ADM — {count} 件ダウンロード中 · {speed}",
+        "ADM — λήψεις σε εξέλιξη: {count} · {speed}",
+        "ADM — {count} در حال دانلود · {speed}",
+        "ADM — {count}টি ডাউনলোড হচ্ছে · {speed}",
+        "ADM — ներբեռնվում է՝ {count} · {speed}",
+        "ADM — w trakcie: {count} · {speed}",
+        "ADM — {count} 個正在下載 · {speed}",
     ],
     [
         "Download added",
@@ -242,6 +333,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивание добавлено",
         "Đã thêm mục tải xuống",
         "Download adicionado",
+        "ダウンロードを追加しました",
+        "Η λήψη προστέθηκε",
+        "دانلود اضافه شد",
+        "ডাউনলোড যোগ করা হয়েছে",
+        "Ներբեռնումն ավելացվեց",
+        "Dodano pobieranie",
+        "已新增下載",
     ],
     [
         "Download complete",
@@ -257,6 +355,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивание завершено",
         "Tải xuống hoàn tất",
         "Download concluído",
+        "ダウンロード完了",
+        "Η λήψη ολοκληρώθηκε",
+        "دانلود کامل شد",
+        "ডাউনলোড সম্পন্ন",
+        "Ներբեռնումն ավարտվեց",
+        "Pobieranie ukończone",
+        "下載完成",
     ],
     [
         "Download failed",
@@ -272,6 +377,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Не удалось скачать",
         "Tải xuống thất bại",
         "Falha no download",
+        "ダウンロードに失敗しました",
+        "Η λήψη απέτυχε",
+        "دانلود ناموفق بود",
+        "ডাউনলোড ব্যর্থ হয়েছে",
+        "Ներբեռնումը ձախողվեց",
+        "Pobieranie nie powiodło się",
+        "下載失敗",
     ],
     [
         "Queue finished",
@@ -287,6 +399,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Очередь завершена",
         "Hàng đợi đã hoàn tất",
         "Fila concluída",
+        "キュー完了",
+        "Η ουρά αναμονής ολοκληρώθηκε",
+        "صف به پایان رسید",
+        "কিউ শেষ",
+        "Հերթն ավարտվեց",
+        "Kolejka zakończona",
+        "佇列已完成",
     ],
     [
         "{name} has no more downloads.",
@@ -302,6 +421,13 @@ const TEXTS: &[[&str; 13]] = &[
         "В очереди «{name}» больше ничего не осталось.",
         "{name} không còn mục tải nào nữa.",
         "A fila {name} não tem mais downloads.",
+        "「{name}」のダウンロードがすべて完了しました。",
+        "Δεν απομένουν λήψεις στην ουρά αναμονής «{name}».",
+        "دیگر دانلودی در صف «{name}» باقی نمانده است.",
+        "‘{name}’ কিউতে আর কোনো ডাউনলোড নেই।",
+        "«{name}» հերթում այլևս ներբեռնումներ չկան։",
+        "{name}: nie ma już nic do pobrania.",
+        "佇列“{name}”中已沒有待下載的專案。",
     ],
     [
         "Added to the list",
@@ -317,6 +443,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Добавлено в список",
         "Đã thêm vào danh sách",
         "Adicionado à lista",
+        "一覧に追加しました",
+        "Προστέθηκε στη λίστα",
+        "به فهرست اضافه شد",
+        "তালিকায় যোগ করা হয়েছে",
+        "Ավելացվեց ցանկին",
+        "Dodano do listy",
+        "已新增到列表",
     ],
     [
         "Downloading in the browser",
@@ -332,6 +465,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивается в браузере",
         "Đang tải trong trình duyệt",
         "Baixando no navegador",
+        "ブラウザーでダウンロード中",
+        "Λήψη στο πρόγραμμα περιήγησης",
+        "در حال دانلود در مرورگر",
+        "ব্রাউজারে ডাউনলোড হচ্ছে",
+        "Ներբեռնվում է դիտարկիչում",
+        "Pobiera przeglądarka",
+        "正在瀏覽器中下載",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -347,6 +487,13 @@ const TEXTS: &[[&str; 13]] = &[
         "{host} разрешает скачивать этот файл только веб-браузеру, поэтому его скачивает браузер.",
         "{host} chỉ cho phép trình duyệt web tải tệp này, nên trình duyệt đang đảm nhận việc tải xuống.",
         "{host} só permite baixar este arquivo pelo navegador, então ele está sendo baixado por lá.",
+        "{host} はブラウザーからのみこのファイルのダウンロードを許可しているため、ブラウザーでダウンロードしています。",
+        "Ο ιστότοπος {host} επιτρέπει τη λήψη αυτού του αρχείου μόνο μέσω προγράμματος περιήγησης. Η λήψη γίνεται εκεί.",
+        "{host} فقط به مرورگر وب اجازه دانلود این فایل را می‌دهد، بنابراین مرورگر آن را دانلود می‌کند.",
+        "{host} শুধু ওয়েব ব্রাউজার দিয়ে এই ফাইল ডাউনলোড করতে দেয়। তাই ফাইলটি ব্রাউজারে ডাউনলোড হচ্ছে।",
+        "{host} կայքը թույլ է տալիս այս ֆայլը ներբեռնել միայն վեբ դիտարկիչով, ուստի այն ներբեռնում է դիտարկիչը։",
+        "{host} pozwala pobrać ten plik tylko przeglądarce, więc pobiera go przeglądarka.",
+        "{host} 只允許網頁瀏覽器下載此檔案，因此改由瀏覽器下載。",
     ],
     [
         "Conversion finished",
@@ -362,6 +509,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Преобразование завершено",
         "Chuyển đổi hoàn tất",
         "Conversão concluída",
+        "変換が完了しました",
+        "Η μετατροπή ολοκληρώθηκε",
+        "تبدیل به پایان رسید",
+        "রূপান্তর সম্পন্ন",
+        "Փոխարկումն ավարտվեց",
+        "Konwersja zakończona",
+        "轉換完成",
     ],
     [
         "Smaller file ready",
@@ -377,6 +531,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Уменьшенный файл готов",
         "Đã giảm dung lượng tệp xong",
         "Arquivo reduzido pronto",
+        "サイズの縮小が完了しました",
+        "Το μικρότερο αρχείο είναι έτοιμο",
+        "فایل کم‌حجم‌تر آماده است",
+        "ছোট ফাইল প্রস্তুত",
+        "Փոքրացված ֆայլը պատրաստ է",
+        "Mniejszy plik jest gotowy",
+        "縮小後的檔案已就緒",
     ],
     [
         "ZIP file ready",
@@ -392,6 +553,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Файл ZIP готов",
         "Tệp ZIP đã sẵn sàng",
         "Arquivo ZIP pronto",
+        "ZIP ファイルを作成しました",
+        "Το αρχείο ZIP είναι έτοιμο",
+        "فایل ZIP آماده است",
+        "ZIP ফাইল প্রস্তুত",
+        "ZIP ֆայլը պատրաստ է",
+        "Plik ZIP jest gotowy",
+        "ZIP 檔案已就緒",
     ],
     [
         "Conversion failed",
@@ -407,6 +575,13 @@ const TEXTS: &[[&str; 13]] = &[
         "Преобразование не удалось",
         "Chuyển đổi thất bại",
         "Falha na conversão",
+        "変換に失敗しました",
+        "Η μετατροπή απέτυχε",
+        "تبدیل ناموفق بود",
+        "রূপান্তর ব্যর্থ হয়েছে",
+        "Փոխարկումը ձախողվեց",
+        "Konwersja nie powiodła się",
+        "轉換失敗",
     ],
 ];
 
@@ -470,9 +645,45 @@ mod tests {
             tr("{name} has no more downloads.", &[("name", "Noite")]),
             "A fila Noite não tem mais downloads."
         );
+        set_language("el");
+        assert_eq!(tr("Pause all", &[]), "Παύση όλων");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "Νύχτα")]),
+            "Δεν απομένουν λήψεις στην ουρά αναμονής «Νύχτα»."
+        );
+        set_language("fa");
+        assert_eq!(tr("Pause all", &[]), "توقف موقت همه");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "شبانه")]),
+            "دیگر دانلودی در صف «شبانه» باقی نمانده است."
+        );
+        set_language("bn");
+        assert_eq!(tr("Pause all", &[]), "সবগুলোতে বিরতি দিন");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "রাত")]),
+            "‘রাত’ কিউতে আর কোনো ডাউনলোড নেই।"
+        );
+        set_language("hy");
+        assert_eq!(tr("Pause all", &[]), "Դադարեցնել բոլորը");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "Գիշեր")]),
+            "«Գիշեր» հերթում այլևս ներբեռնումներ չկան։"
+        );
+        set_language("pl");
+        assert_eq!(tr("Pause all", &[]), "Wstrzymaj wszystkie");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "Noc")]),
+            "Noc: nie ma już nic do pobrania."
+        );
+        set_language("zh-TW");
+        assert_eq!(tr("Pause all", &[]), "全部暫停");
         set_language("en");
         assert_eq!(tr("Pause all", &[]), "Pause all");
         set_language("ja");
-        assert_eq!(tr("Pause all", &[]), "Pause all");
+        assert_eq!(tr("Pause all", &[]), "すべて一時停止");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "夜間")]),
+            "「夜間」のダウンロードがすべて完了しました。"
+        );
     }
 }

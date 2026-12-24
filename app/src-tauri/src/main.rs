@@ -2,10 +2,14 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(any(target_os = "linux", test))]
+mod appimage;
 mod commands;
+#[cfg(windows)]
+mod dragged;
 mod i18n;
 mod integration;
-#[cfg(target_os = "linux")]
+mod send;
 mod sound;
 mod tray;
 mod updates;
@@ -22,6 +26,26 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
 pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
+/// Started at sign-in, Windows gives ADM `C:\Windows\System32` as its working folder, and
+/// every tool it runs inherits it. yt-dlp (Python) then failed with "Permission denied:
+/// 'C:\Windows\system32\tmp….tmp'" (#386). ADM's own data folder is always writable.
+#[cfg(windows)]
+fn leave_windows_folder() {
+    let (Ok(cwd), Some(windows)) = (std::env::current_dir(), std::env::var_os("SystemRoot")) else {
+        return;
+    };
+    let cwd_text = cwd.to_string_lossy().to_lowercase();
+    let windows = windows.to_string_lossy().to_lowercase();
+    let windows = windows.trim_end_matches('\\');
+    if cwd_text != windows && !cwd_text.starts_with(&format!("{windows}\\")) {
+        return;
+    }
+    let dir = adm_core::paths::data_dir();
+    if std::fs::create_dir_all(&dir).is_ok() && std::env::set_current_dir(&dir).is_ok() {
+        tracing::info!("working folder: {} (was {})", dir.display(), cwd.display());
+    }
+}
+
 fn main() {
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). ADM 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
@@ -33,7 +57,14 @@ fn main() {
         .iter()
         .any(|a| a == "--background" || a == "--minimized");
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
-    let _log_guard = init_logging();
+    let mut log_guard = init_logging();
+    #[cfg(unix)]
+    raise_open_file_limit();
+    #[cfg(windows)]
+    {
+        leave_windows_folder();
+        std::thread::spawn(keep_explorerframe_loaded);
+    }
     match adm_core::platform::desktop_session() {
         Some(session) => tracing::info!(%session, "ADM {} starting", adm_core::APP_VERSION),
         None => tracing::info!("ADM {} starting", adm_core::APP_VERSION),
@@ -90,18 +121,46 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("ADM failed to start: {e:#}"))?;
             app.manage(core.clone());
+            send::init(&handle);
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
+            #[cfg(windows)]
+            register_completion_taps(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
 
+            // Startup turned off in Windows (Task Manager, Settings › Apps › Startup) is the
+            // user's choice: the setting follows it instead of turning it back on (#247).
+            if core.settings().general.launch_at_startup
+                && startup_turned_off_in_windows(&handle)
+                && let Err(e) = core.update_settings(&serde_json::json!({
+                    "general": { "launchAtStartup": false }
+                }))
+            {
+                tracing::warn!("could not record that startup is off: {e:#}");
+            }
+            // An entry written by an earlier version may still skip AppRun (#256).
+            #[cfg(target_os = "linux")]
+            if core.settings().general.launch_at_startup {
+                appimage::fix_autostart_entry(&handle.package_info().name);
+            }
+
             let settings = core.settings();
-            if let Some(main) = app.get_webview_window("main") {
+            // Linux (#236): the main window was created with the title bar the saved settings
+            // asked for (see `main_window_title_bar`). If they couldn't be read then, it's made
+            // again now, before it's shown.
+            let replaced = cfg!(target_os = "linux")
+                && windows::match_main_title_bar(
+                    &handle,
+                    settings.general.starts_with_main_window(background),
+                );
+            if let Some(main) = app.get_webview_window("main").filter(|_| !replaced) {
                 apply_window_material(&main, &settings);
+                windows::apply_zoom(&handle, settings.appearance.ui_zoom());
                 windows::restore_main(&handle, &main);
-                // Without a tray icon the window is the only way back to ADM, so it opens.
-                let show = settings.general.hide_tray_icon
-                    || (!background && !settings.general.start_minimized);
+                // "Start minimized" and autostart keep the window closed, hidden tray icon or
+                // not: starting ADM again brings the window back (single instance).
+                let show = settings.general.starts_with_main_window(background);
                 if show && windows::SHOW_ON_CREATE {
                     // macOS: WKWebView doesn't paint into a hidden window. Linux (#30): a hidden
                     // WebKitGTK window sometimes stays blank when shown. The transparent window is
@@ -135,19 +194,32 @@ fn main() {
             handle_args(&handle, &std::env::args().collect::<Vec<_>>());
             core.arm_wake_timers();
             // Fetch yt-dlp/deno (and ffmpeg if there is no system copy) in the background so the
-            // first "Download video" click doesn't wait for a tool download.
+            // first "Download video" click doesn't wait for a tool download. yt-dlp is then
+            // brought up to date once a day while ADM runs: sites change faster than ADM
+            // restarts (#324).
             if settings.video.auto_update {
                 let c = core.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = c.ensure_tools().await {
                         tracing::warn!("video tools not ready: {e:#}");
                     }
-                    let _ = c.update_ytdlp().await;
+                    loop {
+                        if c.settings().video.auto_update
+                            && let Err(e) = c.update_ytdlp().await
+                        {
+                            tracing::warn!("yt-dlp update: {e:#}");
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+                    }
                 });
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            // ADM Send listens only while its window is open.
+            if window.label() == "send" && matches!(event, WindowEvent::Destroyed) {
+                send::window_gone(window.app_handle());
+            }
             // The main window's theme changed (Windows switched between light and dark, or
             // ADM's theme now follows it): the Mica behind it switches too (it was picked only
             // when the window opened).
@@ -163,6 +235,7 @@ fn main() {
             {
                 api.prevent_close();
                 if window.state::<Core>().settings().general.close_to_tray {
+                    tracing::info!("main window closed, ADM stays in the tray");
                     let _ = window.hide();
                     windows::update_dock(window.app_handle(), false);
                     windows::release_main_later(window.app_handle());
@@ -189,15 +262,25 @@ fn main() {
             commands::batch_from_pattern,
             commands::batch_from_text,
             commands::get_batch,
+            commands::batch_link_size,
             commands::confirm_batch,
             commands::cancel_batch,
             commands::get_video,
             commands::open_video_url,
             commands::probe_video,
             commands::confirm_video,
+            commands::add_subtitles,
+            commands::video_file_exists,
+            commands::set_pinned,
+            commands::statistics,
+            commands::clear_statistics,
+            commands::missing_files,
+            commands::remove_old_finished,
             commands::cancel_video,
             commands::add_stream,
             commands::inspect_torrent,
+            commands::torrent_files,
+            commands::set_torrent_files,
             commands::read_torrent_file,
             commands::add_torrent,
             commands::hf_context,
@@ -228,6 +311,7 @@ fn main() {
             commands::open_item,
             commands::reveal_item,
             commands::start_file_drag,
+            commands::start_files_drag,
             commands::open_path,
             commands::assign_to_queue,
             commands::move_to_folder,
@@ -265,6 +349,7 @@ fn main() {
             commands::open_details,
             commands::open_window,
             commands::toggle_mini,
+            commands::dispose_window,
             commands::toggle_dropzone,
             commands::show_main,
             commands::main_window_starts_visible,
@@ -280,11 +365,25 @@ fn main() {
             commands::clipboard_write,
             updates::check_update,
             updates::install_update,
+            send::send_start,
+            send::send_stop,
+            send::send_update,
+            send::send_set_favourite,
+            send::send_refresh,
+            send::send_add_device,
+            send::send_remove_device,
+            send::send_items,
+            send::send_pin,
+            send::send_cancel,
+            send::send_respond,
+            send::send_clear_history,
+            send::send_inspect,
+            send::open_send,
         ])
-        .build(tauri::generate_context!())
+        .build(main_window_title_bar(tauri::generate_context!()))
         .expect("error while building ADM");
 
-    app.run(|app, event| {
+    app.run(move |app, event| {
         // ADM lives in the tray: closing the last window must not exit.
         if let RunEvent::ExitRequested { api, code, .. } = &event
             && code.is_none()
@@ -297,8 +396,57 @@ fn main() {
         if let RunEvent::Reopen { .. } = &event {
             windows::show_main(app);
         }
-        let _ = (app, event);
+        if let RunEvent::Exit = &event {
+            if !QUITTING.swap(true, Ordering::SeqCst) {
+                save_before_system_exit(app);
+            }
+            // The process ends without returning from here: write out the last log lines.
+            drop(log_guard.take());
+        }
     });
+}
+
+/// How long ADM may take to save when the system ends it: Windows calls a program that takes
+/// 5 seconds unresponsive, and ends it.
+const SYSTEM_EXIT_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// ADM is ending without [`quit`]: ⌘Q, the Dock or another program on macOS (#399), logging out
+/// or shutting down Windows. The event loop is already over and the process ends when this
+/// returns, so the downloads are saved here, as `quit` saves them.
+fn save_before_system_exit(app: &AppHandle) {
+    tracing::info!("asked to quit by the system or another program, saving the downloads");
+    let Some(core) = app.try_state::<Core>() else {
+        return;
+    };
+    let saved = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(SYSTEM_EXIT_TIME, save_downloads(&core)).await
+    });
+    match saved {
+        Ok(()) => tracing::info!("downloads saved, quitting"),
+        Err(_) => tracing::warn!("saving the downloads took too long, quitting"),
+    }
+}
+
+/// Linux (#236): the main window, which Tauri creates from the configuration before the core
+/// starts, gets the system's title bar from the start when the saved settings ask for it. GTK
+/// can't add one to a window created without it: on KDE Plasma Wayland the window was left with
+/// no buttons at all. Windows and macOS switch the frame of the open window, as before.
+fn main_window_title_bar<R: tauri::Runtime>(mut context: tauri::Context<R>) -> tauri::Context<R> {
+    if cfg!(target_os = "linux") {
+        let db = adm_core::paths::data_dir().join("adm.db");
+        let system_title_bar = adm_core::db::saved_settings(&db)
+            .is_some_and(|settings| settings.appearance.system_title_bar);
+        for window in context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .filter(|w| w.label == "main")
+        {
+            window.decorations = system_title_bar;
+        }
+    }
+    context
 }
 
 /// macOS app menu: the standard menu plus "Show ADM" (⌘0), so the main window can always be
@@ -314,10 +462,47 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
     }
+    // The system's "Close Window" does nothing in a window without the system title bar, and
+    // closes the whole window under an open Settings sheet (#453). ADM's own asks the window,
+    // which closes what is on top.
+    let mut has_shortcut = false;
+    for item in menu.items()? {
+        let Some(sub) = item.as_submenu() else {
+            continue;
+        };
+        for (i, entry) in sub.items()?.iter().enumerate() {
+            let Some(old) = entry.as_predefined_menuitem() else {
+                continue;
+            };
+            if old.text()?.replace('&', "") != "Close Window" {
+                continue;
+            }
+            sub.remove(old)?;
+            if !has_shortcut {
+                let close = MenuItem::with_id(
+                    app,
+                    "close-window",
+                    "Close Window",
+                    true,
+                    Some("CmdOrCtrl+W"),
+                )?;
+                sub.insert(&close, i)?;
+                has_shortcut = true;
+            }
+        }
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == "show-main" {
             windows::show_main(app);
+        } else if event.id() == "close-window"
+            && let Some((label, _)) = app
+                .webview_windows()
+                .into_iter()
+                .find(|(_, w)| w.is_focused().unwrap_or(false))
+        {
+            // Every window hears it, so it says which one is meant.
+            let _ = app.emit("close-shortcut", label);
         }
     });
     Ok(())
@@ -328,31 +513,76 @@ pub async fn quit(app: &AppHandle) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
+    tracing::info!("quitting ADM");
     if let Some(core) = app.try_state::<Core>() {
-        core.shutdown().await;
+        save_downloads(&core).await;
     }
     app.exit(0);
+}
+
+/// Checkpoints and stops every download.
+async fn save_downloads(core: &Core) {
+    // "Continue downloads when ADM starts" (#213): remember what is running, as an update does.
+    if core.settings().downloads.continue_on_start {
+        core.shutdown_for_restart().await;
+    } else {
+        core.shutdown().await;
+    }
 }
 
 /// Apply settings that live in the shell (autostart, window material).
 pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();
-    let enabled = al.is_enabled().unwrap_or(false);
-    if settings.general.launch_at_startup != enabled {
-        let _ = if settings.general.launch_at_startup {
-            al.enable()
-        } else {
-            al.disable()
-        };
+    let on = al.is_enabled().unwrap_or(false);
+    if settings.general.launch_at_startup && !on {
+        // Not when the user turned it off in Windows: every settings change (after an
+        // update, What's new saves one) used to turn it back on (#247).
+        if !startup_turned_off_in_windows(app) {
+            let _ = al.enable();
+        }
+    } else if !settings.general.launch_at_startup && on {
+        let _ = al.disable();
+    }
+    #[cfg(target_os = "linux")]
+    if settings.general.launch_at_startup {
+        appimage::fix_autostart_entry(&app.package_info().name);
     }
     if let Some(main) = app.get_webview_window("main") {
         apply_window_material(&main, settings);
     }
+    // Linux (#236): System title bar switched: the main window opens again with or without it.
+    if cfg!(target_os = "linux") {
+        windows::match_main_title_bar(app, windows::main_is_open(app));
+    }
+    windows::apply_zoom(app, settings.appearance.ui_zoom());
     windows::update_dock(app, windows::main_is_open(app));
     windows::reposition_pill(app, settings);
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);
+}
+
+/// Whether ADM's startup entry is turned off in Task Manager or Settings › Apps › Startup.
+/// Windows keeps that choice beside the Run entry; the first byte is odd when it's off.
+#[cfg(windows)]
+fn startup_turned_off_in_windows(app: &AppHandle) -> bool {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    let name = &app.package_info().name;
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .any(|root| {
+            RegKey::predef(root)
+                .open_subkey(KEY)
+                .and_then(|k| k.get_raw_value(name))
+                .is_ok_and(|v| v.bytes.first().is_some_and(|b| b & 1 == 1))
+        })
+}
+
+#[cfg(not(windows))]
+fn startup_turned_off_in_windows(_app: &AppHandle) -> bool {
+    false
 }
 
 /// Whether the OS puts a material behind the window: Mica on Windows 11, vibrancy on macOS. On
@@ -406,30 +636,91 @@ fn window_theme(theme: adm_core::settings::Theme) -> Option<tauri::Theme> {
     }
 }
 
+/// The system's folder and file pickers live in explorerframe.dll. Windows 11 unloads it some time
+/// after a picker closes while a part of it is still called, and the whole app goes down with it
+/// ("explorerframe.dll_unloaded", #411; other apps with such pickers too). A reference that is never
+/// given back keeps it in memory.
+#[cfg(windows)]
+fn keep_explorerframe_loaded() {
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let name: Vec<u16> = "explorerframe.dll\0".encode_utf16().collect();
+    // SAFETY: a NUL-terminated name that outlives the call; the library comes from System32 only.
+    let library = unsafe {
+        LoadLibraryExW(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    if library.is_null() {
+        tracing::warn!("explorerframe.dll: {}", std::io::Error::last_os_error());
+    }
+}
+
+/// macOS gives an app 256 open files and sockets, Linux usually 1024. Twenty torrents with their
+/// peers and files need more, and nothing in ADM works once they run out (#408).
+#[cfg(unix)]
+fn raise_open_file_limit() {
+    // What macOS allows at most (OPEN_MAX), and plenty.
+    const WANTED: libc::rlim_t = 10_240;
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls get a valid, initialized struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+            return;
+        }
+        let before = limit.rlim_cur;
+        let wanted = WANTED.min(limit.rlim_max);
+        if before >= wanted {
+            return;
+        }
+        limit.rlim_cur = wanted;
+        if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
+            tracing::info!("open files: up to {wanted} (was {before})");
+        } else {
+            tracing::warn!("open files: still up to {before}");
+        }
+    }
+}
+
+/// Windows 11 rounds undecorated windows (and their shadow) only when asked to.
+#[cfg(target_os = "windows")]
+pub(crate) fn round_corners(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        };
+        let pref = DWMWCP_ROUND;
+        // SAFETY: valid window handle; the attribute value is a 4-byte enum.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &pref as *const _ as *const core::ffi::c_void,
+                std::mem::size_of_val(&pref) as u32,
+            );
+        }
+    }
+}
+
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
+    // Linux (#236): the title bar comes with the window when it's created (see
+    // `windows::match_main_title_bar`); switched later, GTK left the window without buttons.
+    if !cfg!(target_os = "linux") {
+        let _ = window.set_decorations(settings.appearance.system_title_bar);
+    }
     #[cfg(target_os = "windows")]
     {
-        // Windows 11 rounds undecorated windows (and their shadow) only when asked to.
-        if let Ok(hwnd) = window.hwnd() {
-            use windows_sys::Win32::Graphics::Dwm::{
-                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
-            };
-            let pref = DWMWCP_ROUND;
-            // SAFETY: valid window handle; the attribute value is a 4-byte enum.
-            unsafe {
-                DwmSetWindowAttribute(
-                    hwnd.0 as _,
-                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                    &pref as *const _ as *const core::ffi::c_void,
-                    std::mem::size_of_val(&pref) as u32,
-                );
-            }
-        }
+        round_corners(window);
         // The window keeps ADM's theme. Left to follow Windows, it took the system's back on
         // every settings broadcast (one comes after waking from sleep), which turned the Mica
         // light under ADM's dark theme, or dark under the light one (#174).
         let _ = window.set_theme(window_theme(settings.appearance.theme));
-        if settings.appearance.window_material {
+        // Lightweight mode (#396) leaves the material out as well.
+        if settings.appearance.material() {
             let dark = mica_dark(settings.appearance.theme, window.theme().ok());
             let _ = window_vibrancy::apply_mica(window, Some(dark));
         } else {
@@ -438,14 +729,16 @@ pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Se
     }
     #[cfg(target_os = "macos")]
     {
-        use window_vibrancy::{NSVisualEffectMaterial, apply_vibrancy};
-        if settings.appearance.window_material {
+        use window_vibrancy::{NSVisualEffectMaterial, apply_vibrancy, clear_vibrancy};
+        if settings.appearance.material() {
             let _ = apply_vibrancy(
                 window,
                 NSVisualEffectMaterial::UnderWindowBackground,
                 None,
                 Some(12.0),
             );
+        } else if settings.appearance.lightweight {
+            let _ = clear_vibrancy(window);
         }
     }
     #[cfg(target_os = "linux")]
@@ -534,6 +827,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
         // to the same event independently and race to open duplicate windows.
         let mut opened_progress = std::collections::HashSet::<String>::new();
         let mut bursts = Bursts::default();
+        let mut titles = windows::DownloadTitles::default();
         loop {
             let event = match rx.recv().await {
                 Ok(e) => e,
@@ -555,6 +849,11 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &mut opened_progress,
                 &mut bursts,
             );
+            match &event {
+                CoreEvent::Progress(list) => titles.progress(&app, &core, list),
+                CoreEvent::ItemUpdated(item) => titles.item(&app, item),
+                _ => {}
+            }
             let _ = app.emit("core", &event);
         }
     });
@@ -575,7 +874,9 @@ const MAX_DOWNLOAD_WINDOWS: usize = 3;
 #[derive(Default)]
 struct Bursts {
     notes: Burst,
-    #[cfg(target_os = "linux")]
+    /// "Open when finished" (#391): a list of files finishing at once opens a few, not a
+    /// window for each.
+    opens: Burst,
     sound: Burst,
 }
 
@@ -611,6 +912,8 @@ impl Burst {
 /// At most three "Download complete" / "Download failed" notifications in ten seconds.
 const NOTES_PER_BURST: u32 = 3;
 const NOTE_BURST: std::time::Duration = std::time::Duration::from_secs(10);
+/// "Open when finished" opens at most three files in ten seconds.
+const OPENS_PER_BURST: u32 = 3;
 
 /// The main window is on screen and not minimized.
 fn main_in_view(app: &AppHandle) -> bool {
@@ -655,6 +958,35 @@ fn maybe_open_progress_window(
     }
 }
 
+/// The download a "Download complete" notification belongs to.
+const COMPLETED_DOWNLOAD_ID: &str = "completedDownloadId";
+
+/// Windows: a click on a "Download complete" notification opens the file (#124). Windows reports
+/// the click only while the notification is on screen, not from the Action Center.
+#[cfg(windows)]
+fn register_completion_taps(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+    let handle = app.clone();
+    app.notification().on_action(move |action| {
+        if action.action_id() != "tap" {
+            return;
+        }
+        let Some(id) = action
+            .notification()
+            .and_then(|note| note.extra().get(COMPLETED_DOWNLOAD_ID))
+            .and_then(|value| value.as_str())
+        else {
+            return;
+        };
+        let app = handle.clone();
+        let id = id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = commands::open_item(app.state::<Core>(), app.clone(), id).await {
+                tracing::warn!("could not open the finished download: {e}");
+            }
+        });
+    })
+}
+
 fn side_effects(
     app: &AppHandle,
     core: &Core,
@@ -665,12 +997,18 @@ fn side_effects(
     bursts: &mut Bursts,
 ) {
     let settings = core.settings();
-    let notify = |title: &str, body: &str| {
+    // `item`: the download the notification opens when it's clicked (Windows, #124).
+    let notify_about = |title: &str, body: &str, item: Option<&str>| {
         if settings.general.notifications {
             let title = i18n::tr(title, &[]);
-            let _ = app.notification().builder().title(title).body(body).show();
+            let mut note = app.notification().builder().title(title).body(body);
+            if let Some(id) = item {
+                note = note.extra(COMPLETED_DOWNLOAD_ID, id);
+            }
+            let _ = note.show();
         }
     };
+    let notify = |title: &str, body: &str| notify_about(title, body, None);
     match event {
         CoreEvent::ItemsAdded(items) => {
             for item in items {
@@ -705,11 +1043,29 @@ fn side_effects(
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
+                && !(settings.general.completion_window_in_background_only && main_in_view(app))
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else if bursts.notes.allow(NOTES_PER_BURST, NOTE_BURST) {
-                notify("Download complete", &item.file_name);
+                notify_about("Download complete", &item.file_name, Some(&item.id));
+            }
+        }
+        CoreEvent::OpenFile { path, .. } => {
+            // Checked again here: what opens is a finished file of a type that isn't run (a
+            // program, a script), or the folder an archive was extracted into.
+            let fits = match std::fs::metadata(path) {
+                Ok(m) if m.is_dir() => true,
+                Ok(m) if m.is_file() => path
+                    .file_name()
+                    .is_some_and(|n| !adm_core::settings::never_opens(&n.to_string_lossy())),
+                _ => false,
+            };
+            if fits && bursts.opens.allow(OPENS_PER_BURST, NOTE_BURST) {
+                use tauri_plugin_opener::OpenerExt;
+                if let Err(e) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                    tracing::warn!("could not open the finished download: {e}");
+                }
             }
         }
         CoreEvent::Failed(item) => {
@@ -773,10 +1129,14 @@ fn side_effects(
                 }
             }
         }
-        // Linux plays sounds here, once, instead of in every window (#41); each one starts a
-        // player, so a burst of finished downloads plays one sound a second at most (#153).
-        #[cfg(target_os = "linux")]
-        CoreEvent::PlaySound { kind } if settings.sounds.enabled => {
+        // Linux plays sounds here instead of in the main window (#41), and so does every system
+        // while the main window isn't there: some time after ADM went to the tray it's closed
+        // to free memory (#11). Each sound starts a player, so a burst of finished downloads
+        // plays one a second at most (#153).
+        CoreEvent::PlaySound { kind }
+            if settings.sounds.enabled
+                && (cfg!(target_os = "linux") || app.get_webview_window("main").is_none()) =>
+        {
             if bursts.sound.allow(1, std::time::Duration::from_secs(1)) {
                 sound::play(
                     kind,
@@ -846,7 +1206,10 @@ fn side_effects(
     // When nothing runs any more the progress stream stops; reset the tray.
     if matches!(
         event,
-        CoreEvent::Completed(_) | CoreEvent::Failed(_) | CoreEvent::ItemUpdated(_)
+        CoreEvent::Completed(_)
+            | CoreEvent::Failed(_)
+            | CoreEvent::ItemUpdated(_)
+            | CoreEvent::ItemsRemoved(_)
     ) {
         let active = core.active_count();
         if active == 0 && *was_active == Some(true) {
@@ -869,9 +1232,13 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .build(&dir)
         .ok()?;
     let (writer, guard) = tracing_appender::non_blocking(appender);
+    // The UDP tracker client's only warning is a failed recv_from, which it skips and carries on.
+    // On Windows that is every ICMP port unreachable from a tracker that is down (os error
+    // 10054): several lines a minute for one dead tracker.
     let filter = EnvFilter::try_from_env("ADM_LOG").unwrap_or_else(|_| {
         EnvFilter::new(
-            "info,adm_core=info,adm_engine=info,hyper=warn,reqwest=warn,librqbit=warn",
+            "info,adm_core=info,adm_engine=info,hyper=warn,reqwest=warn,librqbit=warn,\
+             librqbit_tracker_comms::tracker_comms_udp=error",
         )
     });
     tracing_subscriber::registry()

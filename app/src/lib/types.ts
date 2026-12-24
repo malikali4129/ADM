@@ -1,7 +1,7 @@
 // Types mirroring adm-core (serde camelCase). Keep in sync with
 // crates/adm-core/src/{model,settings,events}.rs.
 
-export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent";
+export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent" | "received";
 export type Status =
   | "idle"
   | "queued"
@@ -55,10 +55,38 @@ export interface DownloadItem {
   speedLimit: number;
   checksum?: string | null;
   trashed: boolean;
+  /** Kept in the list: Remove completed leaves it (#217). */
+  pinned?: boolean;
   position: number;
   mirrors: string[];
   grabberProject?: string | null;
   media?: MediaInfo | null;
+  /** How it was fetched; also what became of its archive (`archive`, #339) and the download
+   * window's "Open when finished" (`openWhenFinished`, #391). */
+  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+}
+
+/** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */
+export interface ArchiveNote {
+  state: "extracting" | "extracted" | "needsPassword" | "waiting" | "failed";
+  /** The folder the files went into. */
+  folder?: string;
+  /** Why it failed or waits: "missingParts", "damaged", "noSpace", "tooBig", "unsupported", "io", "interrupted". */
+  reason?: string;
+  /** The error, or the parts still missing (English). */
+  detail?: string;
+  /** Entries left out (links, paths outside the folder). */
+  skipped?: number;
+  /** The archive was deleted after extracting. */
+  deleted?: boolean;
+}
+
+/** What "Extract" answers: the folder, or why not (`reason` as in ArchiveNote, or "needsPassword" / "busy"). */
+export interface ExtractOutcome {
+  folder?: string | null;
+  reason?: string | null;
+  detail?: string | null;
+  skipped: number;
 }
 
 export interface Progress {
@@ -108,6 +136,8 @@ export interface PeerInfo {
 export interface TorrentDetails {
   pieces?: TorrentPieces | null;
   peers: PeerInfo[];
+  /** Peers the torrent knows of, connected or not (shown in brackets, like other clients). */
+  known?: number;
 }
 
 export interface Category {
@@ -196,7 +226,7 @@ export type GrabberEvent =
 
 export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
-
+export type Calendar = "jalali" | "gregorian";
 export type PillPosition = "top-left" | "top-center" | "top-right";
 
 export interface Settings {
@@ -208,20 +238,25 @@ export interface Settings {
     hideTrayIcon: boolean;
     showCaptureDialog: boolean;
     skipDialogForCategorized: boolean;
-    showProgressWindow: boolean;
-    progressWindowInBackgroundOnly: boolean;
     showDownloadPill: boolean;
     downloadPillPosition: PillPosition;
     downloadPillMonitor: string;
+    showProgressWindow: boolean;
+    progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
+    completionWindowInBackgroundOnly: boolean;
     notifications: boolean;
     confirmDelete: boolean;
     useTrash: boolean;
     checkUpdates: boolean;
     /** UI language code ("en", "cs", …); "" = the system's language. */
     language: string;
+    /** Calendar used for dates and date pickers when the UI language is Persian. */
+    calendar?: Calendar;
     /** Finished downloads whose file was deleted from the computer leave the list. */
     removeDeletedFiles: boolean;
+    /** Finished downloads leave the list after this many days (0 = never, #224). */
+    removeFinishedAfterDays?: number;
     /** macOS: no Dock icon while ADM waits in the menu bar. */
     hideDockIcon: boolean;
   };
@@ -237,12 +272,28 @@ export interface Settings {
     motion: "system" | "full" | "reduced";
     reduceTransparency: boolean;
     windowMaterial: boolean;
+    /** The system's title bar and frame instead of ADM's (#236). */
+    systemTitleBar?: boolean;
+    /** Lightweight mode (#396): no glass, window material, shadows or animations, for older
+     *  graphics cards and slow PCs. Missing in settings from before 1.4.0. */
+    lightweight?: boolean;
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
     showCategories: boolean;
+    /** The list ADM opens on (#213). */
+    startView?: "all" | "unfinished";
+    /** Toolbar buttons hidden in Settings › Appearance (ids from `TOOLBAR_TOOLS`). */
+    hiddenTools?: string[];
+    /** Sidebar sections hidden in Settings › Appearance (ids from `SIDEBAR_SECTIONS`). */
+    hiddenSidebar?: string[];
+    /** Interface size in percent (#86), see `lib/zoom.ts`. */
+    uiScale?: number;
+    /** The name of an installed font for the interface (#475); empty is ADM's own. */
+    uiFont?: string;
   };
   downloads: {
+    secondaryAction: SecondaryDownloadAction;
     defaultDir: string;
     useCategoryFolders: boolean;
     defaultConnections: number;
@@ -252,9 +303,29 @@ export interface Settings {
     maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
+    /** Limits offered by the status bar's Limit menu, fastest first. */
+    speedPresets?: number[];
+    /** Start again what was running when ADM closed (#213). */
+    continueOnStart?: boolean;
+    /** Folders downloads were saved to lately, newest first (#212). */
+    recentDirs?: string[];
     verifyChecksums: boolean;
     autoStart: boolean;
     useServerTimestamp: boolean;
+    /** Windows' Mark of the Web on finished files (#348). */
+    markOfTheWeb: boolean;
+    /** Open a finished file of a type in `openTypes` with its app (#391). */
+    openWhenFinished: boolean;
+    /** Extensions without dots ("pdf"). Programs and scripts never open (lib/openTypes.ts). */
+    openTypes: string[];
+  };
+  /** Extracting finished archives (#339, #345). */
+  archives: {
+    autoExtract: boolean;
+    /** Delete the archive once every file in it was extracted. */
+    deleteAfter: boolean;
+    /** Tried in this order for encrypted archives. */
+    passwords: string[];
   };
   connection: {
     userAgent: string;
@@ -264,6 +335,9 @@ export interface Settings {
     maxConnectionsPerHost: number;
     /** Trackers added to every torrent next to its own (#175). */
     torrentTrackers?: string[];
+    torrentPort?: number;
+    torrentFolder?: string;
+    torrentWatch?: string;
   };
   proxy: {
     mode: "none" | "system" | "http" | "socks5";
@@ -271,15 +345,24 @@ export interface Settings {
     username: string;
     password: string;
     bypass: string[];
+    /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
+    torrents: boolean;
   };
   capture: {
     enabled: boolean;
     extensions: string[];
     mimeTypes: string[];
     excludedSites: string[];
+    /** The sites whose cookies and sign-in headers come along from the browser (#268). */
+    browserSession?: "all" | "sites" | "off";
+    sessionSites?: string[];
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
+    /** Invert the key (#191): the browser keeps every download unless the key is held while clicking. */
+    holdToCapture: boolean;
     videoButton: boolean;
+    /** The extension's button on videos: the "Download" pill or a small round ADM icon (#215). */
+    videoButtonStyle?: "full" | "compact";
     videoMinDurationSecs: number;
   };
   sounds: {
@@ -287,6 +370,8 @@ export interface Settings {
     onComplete: boolean;
     onFailed: boolean;
     onQueueDone: boolean;
+    /** When a download is added to the list (#443). */
+    onAdded?: boolean;
     volume: number;
     /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
     completeSound: string;
@@ -294,8 +379,14 @@ export interface Settings {
     customComplete: string;
     customFailed: string;
     customQueue: string;
+    customAdded?: string;
   };
   clipboard: { monitor: boolean; ask: boolean };
+  /** ADM Send (1.4.0): files and text to nearby devices; missing in settings from before. */
+  send?: { alias: string; folder: string; addToList: boolean; favourites: { fingerprint: string; alias: string }[]; pin: string; fast: boolean };
+  /** Sites left out of the statistics, with their subdomains (PR #380); missing in settings from
+   *  before 1.4.0, so read it with `?? []`. */
+  hiddenStatisticsSites?: string[];
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {
     enabled: boolean;
@@ -316,7 +407,10 @@ export interface Settings {
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */
     writeSubtitles?: boolean;
+    subtitleFormat?: "srt" | "original";
     subtitleLangs: string;
+    /** Machine-made subtitles when a video has none in those languages (#257). */
+    autoSubtitles?: boolean;
     embedThumbnail: boolean;
     embedMetadata: boolean;
     embedChapters: boolean;
@@ -326,6 +420,8 @@ export interface Settings {
     fileTemplate: string;
     /** Start playlist videos' file names with their position ("01 - Title"). */
     numberPlaylistVideos: boolean;
+    /** A playlist's videos in a folder named after it (#375). */
+    playlistFolder?: boolean;
   };
   /** Models from Hugging Face. */
   huggingFace: {
@@ -363,6 +459,8 @@ export interface CaptureInfo {
   probeError?: string | null;
   exists: boolean;
   needsAuth: boolean;
+  /** A download of the same address already in the list (#221). */
+  already?: string | null;
 }
 
 /** A file in the ZIP a Download File window is about to download ("What’s inside"). */
@@ -412,6 +510,22 @@ export interface VideoCapture {
 }
 
 export type StartMode = { type: "now" } | { type: "later" } | { type: "queue"; queueId: string };
+export type SecondaryDownloadAction = Exclude<StartMode, { type: "now" }> | { type: "queuePicker" };
+
+/** Files and bytes of one day (`2026-12-02`), site or category (stats.rs). */
+export interface StatTotal {
+  key: string;
+  files: number;
+  bytes: number;
+}
+
+/** Settings › Statistics: days oldest first, the top sites and every category most first. */
+export interface Statistics {
+  days: StatTotal[];
+  hosts: StatTotal[];
+  categories: StatTotal[];
+  total: StatTotal;
+}
 
 export interface Bootstrap {
   version: string;

@@ -374,6 +374,7 @@ impl VideoService {
     /// `yt-dlp -J` the URL. Playlists/channels (or `list=` URLs with
     /// `ctx.want_playlist`) are listed flat.
     pub async fn probe(&self, url: &str, ctx: &RequestContext) -> Result<Probe> {
+        let url = &probe::extractor_url(url);
         match self.probe_opts(url, ctx).await {
             Err(e) => match without_page_cookies(url, ctx, &e) {
                 Some(clean) => self.probe_opts(url, &clean).await,
@@ -436,7 +437,7 @@ impl VideoService {
         tail: Vec<String>,
         o: &VideoOptions,
     ) -> Vec<String> {
-        let mut a = probe::global_args(&self.tool_paths(), o);
+        let mut a = probe::global_args(&self.tool_paths(), o, url);
         a.extend(probe::context_args(url, ctx, o, cookie_file));
         a.extend(tail);
         a
@@ -499,7 +500,7 @@ impl VideoService {
         cookie_file: Option<&Path>,
         o: &VideoOptions,
     ) -> Vec<String> {
-        let mut a = probe::global_args(&self.tool_paths(), o);
+        let mut a = probe::global_args(&self.tool_paths(), o, &job.url);
         a.extend(probe::context_args(&job.url, &job.context, o, cookie_file));
         a.extend(job.args.iter().cloned());
         a.extend(o.extra_ytdlp_args.iter().cloned());
@@ -567,6 +568,19 @@ impl VideoService {
         if !job.output_dir.as_os_str().is_empty() {
             tokio::fs::create_dir_all(&job.output_dir).await?;
         }
+        // An MP4 that yt-dlp's ffmpeg writes gets the movie timescale pinned too (#241).
+        let pinned;
+        let pin = ffmpeg::ytdlp_movie_timescale_args(&job.args);
+        let job = match self.tool_paths().ffmpeg {
+            Some(ff) if !pin.is_empty() && ffmpeg::knows_movie_timescale(&ff).await => {
+                pinned = YtDlpJob {
+                    args: [job.args.clone(), pin].concat(),
+                    ..job.clone()
+                };
+                &pinned
+            }
+            _ => job,
+        };
         let cookie_file = probe::write_cookie_file(&job.url, &job.context)?;
         let args = self.command_line_with(job, cookie_file.as_ref().map(|f| f.0.as_path()), opts);
         let part = job.section.map(|s| s.length());

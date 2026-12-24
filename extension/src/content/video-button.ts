@@ -1,20 +1,31 @@
+import { getLanguage, isRtl, t } from '../shared/i18n';
 /**
  * Floating "Download" pill shown over videos on hover (Shadow DOM isolated).
  * Clicking it lists qualities: app-resolved formats (probeVideo) on known
  * video sites, sniffed streams elsewhere.
  */
 import { sendInternal } from '../shared/api';
+import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
 import { icons, admMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
-import { siteMatches } from '../shared/rules';
+import { isVideoSite } from '../shared/rules';
+import { bestTitle } from '../shared/titles';
 import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
+import type { VideoButtonStyle } from '../shared/protocol';
 import { FullscreenState } from './fullscreen';
 import { VIDEO_BUTTON_CSS } from './styles';
 
 const MIN_W = 200;
 const MIN_H = 120;
 const HIDE_DELAY = 900;
+/** Pointer travel in px before a press on the button becomes a move instead of a click. */
+const DRAG_SLOP = 4;
 const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+
+/** yt-dlp's title unless it is only "Facebook video #<id>" or the like (#321), else the page's. */
+function titleOf(res: VideoOptionsResult | undefined, pageTitle: string): string {
+  return bestTitle(res?.title, pageTitle) || res?.title || pageTitle;
+}
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -132,6 +143,24 @@ function videoIdentity(v: HTMLVideoElement): string | undefined {
   return source ? `source:${source}` : undefined;
 }
 
+/** Where Facebook and Douyin put a post's text (#321): their tabs are titled after the site. */
+const POST_TEXT: Array<[RegExp, string]> = [
+  [/(^|\.)facebook\.com$/, '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'],
+  [/(^|\.)douyin\.com$/, '[data-e2e="video-desc"], [data-e2e="detail-video-info"] h1'],
+];
+const POST_TEXT_HERE = POST_TEXT.find(([host]) => host.test(location.hostname))?.[1];
+
+/** The text of the post `v` is in, on the sites above: the nearest one, never the feed's next post. */
+function postText(v: HTMLVideoElement): string | undefined {
+  if (!POST_TEXT_HERE) return undefined;
+  let n: Element | null = v.parentElement;
+  for (let depth = 0; n && depth < 30 && n !== document.body && n.getAttribute('role') !== 'feed'; depth++, n = n.parentElement) {
+    const hit = n.querySelector<HTMLElement>(POST_TEXT_HERE);
+    if (hit) return hit.innerText || hit.textContent || undefined;
+  }
+  return undefined;
+}
+
 export class VideoButton {
   private host: HTMLDivElement | null = null;
   private wrap!: HTMLDivElement;
@@ -150,6 +179,10 @@ export class VideoButton {
     if (this.fullscreen.active) this.hide(true);
   });
   private hideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Takes the button out of the page once it has faded out (#369). */
+  private detachTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Follows the player while the button shows: theater / cinema mode, a resized window. */
+  private resize: ResizeObserver | null = null;
   private rafPending = false;
   private lastX = -1;
   private lastY = -1;
@@ -158,17 +191,71 @@ export class VideoButton {
   private menuSession = 0;
   private contextOnly = false;
   private enabled = false;
+  private compact = false;
   private videoSites: string[] = [];
-  private prefetchTimer: ReturnType<typeof setTimeout> | undefined;
-  private restPrefetch: Promise<void> | undefined;
   private observer: MutationObserver | null = null;
   private cache = new Map<string, { at: number; res: Promise<VideoOptionsResult | undefined> }>();
   private scanQueued = false;
   /** The video under the last right-click (for the context menu's "Download with ADM"). */
   private contextVideo: { v: HTMLVideoElement; at: number } | null = null;
+  /** "Let me move the video button" (#366, off by default). */
+  private movable = false;
+  /** Where the user put the button on this site; null = the usual place. */
+  private spot: ButtonSpot | null = null;
+  private drag: { id: number; px: number; py: number; x: number; y: number; moved: boolean } | null = null;
+  private dragging = false;
+  private suppressClick = false;
+  /** Where `position()` last put the button (viewport px): where a move starts. */
+  private placed = { x: 0, y: 0 };
+  private moved: ((spot: ButtonSpot) => void) | null = null;
 
   setVideoSites(sites: string[]): void {
     this.videoSites = sites;
+  }
+
+  /** The "Download" pill, or a small round ADM button that covers less of the video (#215). */
+  setStyle(style: VideoButtonStyle): void {
+    this.compact = style === 'compact';
+    this.wrap?.classList.toggle('compact', this.compact);
+  }
+
+  /**
+   * "Let me move the video button" and this site's stored place. Off: no grip, a press is a plain
+   * click, the button stays where it always was.
+   */
+  setMovable(on: boolean, spot: ButtonSpot | null): void {
+    if (!on) this.cancelDrag();
+    const was = this.movable;
+    this.movable = on;
+    this.wrap?.classList.toggle('movable', on);
+    // While the user is moving it, a stored place (another tab of the site) mustn't pull it away.
+    const next = on ? spot : null;
+    if (this.dragging || (was === on && sameSpot(next, this.spot))) return;
+    this.spot = next;
+    if (this.current) this.position();
+  }
+
+  /** Called with the new place each time the user has moved the button. */
+  onMoved(cb: (spot: ButtonSpot) => void): void {
+    this.moved = cb;
+  }
+
+  refreshLanguage(): void {
+    if (!this.wrap || !this.pill) return;
+    this.wrap.lang = getLanguage();
+    this.wrap.dir = isRtl() ? 'rtl' : 'ltr';
+    const dl = t('downloadThisVideo');
+    this.pill.setAttribute('aria-label', dl);
+    this.pill.title = dl;
+    const label = this.pill.querySelector('.label');
+    if (label) label.textContent = t('download');
+    const dismiss = this.wrap.querySelector<HTMLButtonElement>('.dismiss');
+    if (dismiss) {
+      dismiss.setAttribute('aria-label', t('hideADMForVideo'));
+      dismiss.title = t('hideADMUntilReload');
+    }
+    const grip = this.wrap.querySelector<HTMLElement>('.grip');
+    if (grip) grip.title = t('dragToMove');
   }
 
   setEnabled(on: boolean): void {
@@ -230,6 +317,9 @@ export class VideoButton {
     const nav = (window as unknown as { navigation?: EventTarget }).navigation;
     nav?.removeEventListener('navigatesuccess', this.onNavigate);
     this.hide(true);
+    clearTimeout(this.detachTimer);
+    this.resize?.disconnect();
+    this.resize = null;
     this.host?.remove();
     this.host = null;
     this.videos.clear();
@@ -284,14 +374,18 @@ export class VideoButton {
       root.append(style);
     }
     this.wrap = document.createElement('div');
-    this.wrap.className = 'wrap';
+    this.wrap.className = this.compact ? 'wrap compact' : 'wrap';
+    this.wrap.classList.toggle('movable', this.movable);
+    this.wrap.lang = getLanguage();
+    this.wrap.dir = isRtl() ? 'rtl' : 'ltr';
     this.wrap.inert = true;
     this.wrap.innerHTML = `
       <div class="controls">
-        <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Download this video with ADM">
-          ${admMark(18)}<span class="label">Download</span><span class="chev">${icons.chevronDown(14)}</span>
+        <span class="grip glass" aria-hidden="true" title="${t('dragToMove')}"></span>
+        <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${t('downloadThisVideo')}" title="${t('downloadThisVideo')}">
+          ${admMark(18)}<span class="label">${t('download')}</span><span class="chev">${icons.chevronDown(14)}</span>
         </button>
-        <button class="dismiss glass" type="button" aria-label="Hide ADM for this video" title="Hide ADM for this video until the page is reloaded">
+        <button class="dismiss glass" type="button" aria-label="${t('hideADMForVideo')}" title="${t('hideADMUntilReload')}">
           ${icons.close(16)}
         </button>
       </div>
@@ -308,9 +402,6 @@ export class VideoButton {
       if (!e.isTrusted) return;
       void this.toggleMenu();
     });
-    this.pill.addEventListener('pointerenter', (e) => {
-      if (e.isTrusted) this.prefetch();
-    });
     this.wrap.querySelector('.dismiss')!.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -319,6 +410,19 @@ export class VideoButton {
       else this.dismissedPlayers.add(this.current);
       this.hide(true);
     });
+    // The click that ends a move belongs to the move: it neither opens the menu nor dismisses.
+    this.controls.addEventListener(
+      'click',
+      (e) => {
+        if (!this.suppressClick) return;
+        this.suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+    this.controls.addEventListener('pointerdown', this.onDragStart);
+    this.controls.addEventListener('lostpointercapture', this.onDragEnd);
     for (const el of [this.controls, this.menu]) {
       el.addEventListener('pointerenter', () => {
         this.overUi = true;
@@ -331,13 +435,111 @@ export class VideoButton {
       });
     }
     this.host = host;
-    document.documentElement.append(host);
+  }
+
+  /**
+   * The button is in the page only while it shows (#369): Chromium can keep a video in the GPU's
+   * overlay (RTX Video Super Resolution and HDR need it) when what is drawn over it is plain, and
+   * a page with nothing of ADM's in it leaves no doubt.
+   */
+  private attach(): void {
+    clearTimeout(this.detachTimer);
+    this.detachTimer = undefined;
+    if (this.host && !this.host.isConnected) document.documentElement.append(this.host);
+  }
+
+  private detachSoon(): void {
+    clearTimeout(this.detachTimer);
+    this.detachTimer = setTimeout(() => {
+      this.detachTimer = undefined;
+      if (!this.current) this.host?.remove();
+    }, 250);
+  }
+
+  // ---- moving (#366) --------------------------------------------------------------
+
+  private onDragStart = (e: PointerEvent): void => {
+    // isTrusted: a page script must not move the button.
+    if (!this.movable || !e.isTrusted || !e.isPrimary || e.button !== 0 || !this.current || this.drag) return;
+    this.drag = { id: e.pointerId, px: e.clientX, py: e.clientY, x: this.placed.x, y: this.placed.y, moved: false };
+    // On the window: a quick move leaves the button before it counts as a move (and is captured).
+    window.addEventListener('pointermove', this.onDragMove, true);
+    window.addEventListener('pointerup', this.onDragEnd, true);
+    window.addEventListener('pointercancel', this.onDragEnd, true);
+  };
+
+  private onDragMove = (e: PointerEvent): void => {
+    const d = this.drag;
+    if (!e.isTrusted || !d || e.pointerId !== d.id) return;
+    const mx = e.clientX - d.px;
+    const my = e.clientY - d.py;
+    if (!d.moved) {
+      if (Math.hypot(mx, my) < DRAG_SLOP) return;
+      d.moved = true;
+      this.dragging = true;
+      clearTimeout(this.hideTimer);
+      this.hideTimer = undefined;
+      this.resetMenu();
+      this.wrap.classList.add('dragging');
+      // Captured only once it is a move: capturing on the press would take a plain click's target.
+      try {
+        this.controls.setPointerCapture(d.id);
+      } catch {
+        /* the pointer is gone already */
+      }
+    }
+    this.dragTo(d.x + mx, d.y + my);
+  };
+
+  private onDragEnd = (e: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    this.cancelDrag(false);
+    if (!d.moved) return;
+    this.suppressClick = true;
+    setTimeout(() => {
+      this.suppressClick = false;
+    }, 60);
+    if (this.spot) this.moved?.(this.spot);
+  };
+
+  /** Ends a move without keeping it as finished (the browser releases the capture after pointerup). */
+  private cancelDrag(release = true): void {
+    const d = this.drag;
+    this.drag = null;
+    this.dragging = false;
+    this.wrap?.classList.remove('dragging');
+    window.removeEventListener('pointermove', this.onDragMove, true);
+    window.removeEventListener('pointerup', this.onDragEnd, true);
+    window.removeEventListener('pointercancel', this.onDragEnd, true);
+    if (release && d?.moved) {
+      try {
+        this.controls.releasePointerCapture(d.id);
+      } catch {
+        /* not captured any more */
+      }
+    }
+  }
+
+  /** Puts the button at viewport x, y, kept on its video and in the viewport. */
+  private dragTo(x: number, y: number): void {
+    const v = this.current;
+    const target = v && targetOf(v);
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    const pw = this.controls.offsetWidth;
+    const ph = this.controls.offsetHeight;
+    const vw = document.documentElement.clientWidth || innerWidth;
+    const vh = document.documentElement.clientHeight || innerHeight;
+    const p = clampToViewport(x, y, pw, ph, vw, vh);
+    this.spot = spotAt(p.x, p.y, areaOn(r, pw, ph));
+    this.position();
   }
 
   // ---- show / hide / position -------------------------------------------------
 
   private onMove = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') return;
+    if (!e.isTrusted || e.pointerType === 'touch') return;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
     if (this.rafPending) return;
@@ -353,7 +555,7 @@ export class VideoButton {
   };
 
   private hitTest(): void {
-    if (!this.enabled || this.fullscreen.active || this.menuOpen || this.overUi) return;
+    if (!this.enabled || this.fullscreen.active || this.menuOpen || this.overUi || this.dragging) return;
     const x = this.lastX;
     const y = this.lastY;
     let found: HTMLVideoElement | null = null;
@@ -388,19 +590,12 @@ export class VideoButton {
 
   private show(v: HTMLVideoElement, identity: string | undefined): void {
     this.ensureHost();
+    this.attach();
     this.current = v;
     this.currentIdentity = identity;
-    // Start reading the qualities while the pointer rests on the video, so the menu is ready
-    // (or nearly) when it opens. A short wait skips videos merely crossed on the way; one at a
-    // time, as scrolling a feed under a resting pointer would start one per video.
-    clearTimeout(this.prefetchTimer);
-    this.prefetchTimer = setTimeout(() => {
-      if (this.current !== v || this.currentIdentity !== identity || this.contextOnly || this.restPrefetch) return;
-      const done = () => {
-        this.restPrefetch = undefined;
-      };
-      this.restPrefetch = this.options().then(done, done);
-    }, 400);
+    this.follow(v);
+    // No reading of qualities until the menu is opened: a probe carries the user's cookies to
+    // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
     this.position();
   }
@@ -416,9 +611,9 @@ export class VideoButton {
   private hide(force = false): void {
     if (!this.host) return;
     if (!force && (this.menuOpen || this.overUi)) return;
-    clearTimeout(this.prefetchTimer);
     clearTimeout(this.hideTimer);
     this.hideTimer = undefined;
+    this.cancelDrag();
     this.resetMenu();
     this.wrap.classList.remove('show');
     this.wrap.inert = true;
@@ -426,6 +621,16 @@ export class VideoButton {
     this.currentIdentity = undefined;
     this.contextOnly = false;
     this.overUi = false;
+    this.resize?.disconnect();
+    this.detachSoon();
+  }
+
+  private follow(v: HTMLVideoElement): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    this.resize ??= new ResizeObserver(() => this.position());
+    this.resize.disconnect();
+    const target = targetOf(v);
+    if (target) this.resize.observe(target);
   }
 
   private position(): void {
@@ -441,9 +646,14 @@ export class VideoButton {
     }
     const pw = this.controls.offsetWidth;
     const ph = this.controls.offsetHeight;
-    const x = Math.max(8, Math.min(r.right, vw) - pw - 10);
+    let x = Math.max(8, Math.min(r.right, vw) - pw - 10);
     // Above the player's top-right edge when there is room, else just inside it.
-    const y = r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    let y = r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    if (this.movable && this.spot) {
+      const p = placeAt(this.spot, areaOn(r, pw, ph));
+      ({ x, y } = clampToViewport(p.x, p.y, pw, ph, vw, vh));
+    }
+    this.placed = { x, y };
     this.wrap.style.setProperty('--x', `${x}px`);
     this.wrap.style.setProperty('--y', `${y}px`);
     const width = Math.max(0, Math.min(300, vw - 16));
@@ -468,6 +678,7 @@ export class VideoButton {
   // Remember the right-clicked video: the element itself, or (players put overlays and
   // controls on top) the visible video under the pointer.
   private onContextMenu = (e: MouseEvent): void => {
+    if (!e.isTrusted) return;
     const own = e.composedPath().find((n): n is HTMLVideoElement => n instanceof HTMLVideoElement);
     const under = [...this.visible].find((v) => v.isConnected && targetOf(v) && inside(targetOf(v)!.getBoundingClientRect(), e.clientX, e.clientY));
     const v = own ?? under;
@@ -508,7 +719,8 @@ export class VideoButton {
   private context(): { pageUrl: string; title: string; sources: ElementSource[]; postUrl?: string; key: string } {
     const v = this.current;
     const src = v?.currentSrc || v?.src || '';
-    const title = (IS_YOUTUBE ? document.title.replace(/ - YouTube$/, '') : document.title) || location.hostname;
+    // The post's text or the tab's title without the site's name; as before when neither says more.
+    const title = (v && bestTitle(postText(v), document.title)) || document.title || location.hostname;
     const pageUrl = location.href;
     // What this very <video> plays, so the menu can put it before the tab's other streams.
     const sources = v
@@ -539,10 +751,6 @@ export class VideoButton {
     return res;
   }
 
-  private prefetch(): void {
-    if (this.current && !this.contextOnly && !this.fullscreen.active) void this.options();
-  }
-
   private closeMenu(): void {
     if (this.contextOnly) this.hide(true);
     else this.resetMenu();
@@ -569,19 +777,19 @@ export class VideoButton {
     if (!this.menuOpen) return;
     const session = ++this.menuSession;
     const ctx = this.context();
-    this.menu.innerHTML = `<div class="loading"><span class="spin"></span>Finding qualities…</div>`;
+    this.menu.innerHTML = `<div class="loading"><span class="spin"></span>${t('findingQualities')}</div>`;
     // On a video site's single post / video page "Best quality" works right away: the app picks
     // the best format (within the preferred quality) once it has read the page.
     const best = this.bestTarget(ctx);
     if (best) {
       this.menu.insertAdjacentHTML(
         'beforeend',
-        `<button class="item" role="menuitem" data-id="best"><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">Best quality</span><span class="d">Download now, without waiting for the list</span></span><span class="go">${icons.download(16)}</span></button>`,
+        `<button class="item" role="menuitem" data-id="best"><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">${t('bestQuality')}</span><span class="d">${t('downloadBeforeList')}</span></span><span class="go">${icons.download(16)}</span></button>`,
       );
       this.menu.querySelector<HTMLButtonElement>('.item[data-id="best"]')!.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!e.isTrusted) return;
-        void this.choose({ id: 'fmt:best', label: 'Best quality', group: 'video', formatId: 'best' }, ctx.title, ctx.key, best);
+        void this.choose({ id: 'fmt:best', label: t('bestQuality'), group: 'video', formatId: 'best' }, ctx.title, ctx.key, best);
       });
     }
     const res = await this.options();
@@ -591,39 +799,41 @@ export class VideoButton {
   }
 
   private renderMenu(title: string, key: string, res: VideoOptionsResult | undefined): void {
-    const head = `<div class="head">${admMark(16)}<span class="t">${esc(res?.title || title)}</span><span class="src">${res?.source === 'probe' ? 'ADM' : 'Detected'}</span></div>`;
+    const head = `<div class="head">${admMark(16)}<span class="t">${esc(titleOf(res, title))}</span><span class="src">${res?.source === 'probe' ? 'ADM' : t('detected')}</span></div>`;
     if (!res) {
-      this.menu.innerHTML = `${head}<div class="note">ADM extension is restarting — try again in a moment.</div>`;
+      this.menu.innerHTML = `${head}<div class="note">${t('overlayRestarting')}</div>`;
       return;
     }
     const own = res.options.some((o) => o.group === 'element');
     const groups: Array<[VideoOption['group'], string]> = [
-      ['element', 'This video'],
-      ['video', 'Video'],
-      ['audio', 'Audio only'],
-      ['stream', own ? 'Other streams on this page' : 'Streams on this page'],
+      ['element', t('thisVideo')],
+      ['video', t('video')],
+      ['audio', t('audioOnly')],
+      ['stream', own ? t('otherStreams') : t('streamsOnPage')],
     ];
     let html = head;
     if (res.notice) html += `<div class="note">${esc(res.notice)}</div>`;
     if (!res.options.length) {
-      html += `<div class="empty">No downloadable stream found yet — start playback and try again.</div>`;
+      html += `<div class="empty">${t('noStreams')}</div>`;
     }
+    const rendered: VideoOption[] = [];
     for (const [g, label] of groups) {
       const items = res.options.filter((o) => o.group === g);
       if (!items.length) continue;
       if (res.source === 'probe' || g === 'stream' || g === 'element') html += `<div class="group">${label}</div>`;
       for (const o of items) {
         const ic = g === 'audio' ? icons.audio(18) : g === 'stream' ? icons.stream(18) : icons.film(18);
-        html += `<button class="item" role="menuitem" data-id="${esc(o.id)}"><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
+        rendered.push(o);
+        html += `<button class="item" role="menuitem"><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
       }
     }
     this.menu.innerHTML = html;
-    this.menu.querySelectorAll<HTMLButtonElement>('.item').forEach((btn) => {
+    this.menu.querySelectorAll<HTMLButtonElement>('.item').forEach((btn, idx) => {
+      const opt = rendered[idx];
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!e.isTrusted) return;
-        const opt = res.options.find((o) => o.id === btn.dataset.id);
-        if (opt) void this.choose(opt, res.title || title, key, opt.formatId ? res.pageUrl : undefined);
+        if (!e.isTrusted || !opt) return;
+        void this.choose(opt, titleOf(res, title), key, opt.formatId ? res.pageUrl : undefined);
       });
     });
   }
@@ -631,7 +841,7 @@ export class VideoButton {
   /** Where "Best quality" can go before the list is in: a video site's single post or video page. */
   private bestTarget(c: { pageUrl: string; postUrl?: string }): string | undefined {
     const page = c.postUrl ?? (postUrl(c.pageUrl, c.pageUrl) ? c.pageUrl : undefined);
-    return page && this.videoSites.some((s) => siteMatches(page, s)) ? page : undefined;
+    return isVideoSite(page, this.videoSites) ? page : undefined;
   }
 
   /** `pageUrl`: the page the app read this format from (the post on a feed), else this page. */
@@ -642,17 +852,17 @@ export class VideoButton {
     if (key !== ctx.key) return;
     const session = this.menuSession;
     const label = this.pill.querySelector('.label')!;
-    if (this.current) label.textContent = 'Sending…';
+    if (this.current) label.textContent = t('sending');
     const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
     if (!this.current || session !== this.menuSession || ctx.key !== this.context().key) return;
     if (r?.ok) {
       this.pill.classList.add('done');
-      label.textContent = 'Sent to ADM';
+      label.textContent = t('sentToADM');
       this.pill.querySelector('.chev')!.innerHTML = icons.check(14);
     } else {
       this.pill.classList.add('err');
-      label.textContent = r?.error ? 'ADM unavailable' : 'Failed';
-      this.pill.title = r?.error ?? 'Could not reach ADM';
+      label.textContent = r?.error ? t('admUnavailable') : t('failed');
+      this.pill.title = r?.error ?? t('couldNotReachADM');
     }
     setTimeout(() => {
       if (session === this.menuSession && ctx.key === this.context().key) this.resetPill();
@@ -662,8 +872,8 @@ export class VideoButton {
   private resetPill(): void {
     if (!this.host) return;
     this.pill.classList.remove('done', 'err');
-    this.pill.title = 'Download this video with ADM';
-    this.pill.querySelector('.label')!.textContent = 'Download';
+    this.pill.title = t('downloadThisVideo');
+    this.pill.querySelector('.label')!.textContent = t('download');
     this.pill.querySelector('.chev')!.innerHTML = icons.chevronDown(14);
   }
 }

@@ -289,6 +289,46 @@ async fn a_finished_torrent_lets_go_of_its_files() {
     engine.shutdown().await;
 }
 
+/// A torrent still running when ADM stopped without pausing it (killed, or closed by an
+/// installer) comes back paused, and resuming it works: it used to come back running, unseen,
+/// and resuming failed with "torrent is already live".
+#[tokio::test]
+async fn a_torrent_left_running_comes_back_paused_and_resumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Downloads");
+    let state = dir.path().join("state");
+    let data = contents(5, 4 * PIECE);
+    let source = TorrentSource::File(torrent("show.mkv", &[(&["show.mkv"], data.clone())]));
+    write(&out.join("show.mkv"), &data[..2 * PIECE]);
+    let keep_all = |_: &str| true;
+
+    let engine = TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &keep_all)
+        .await
+        .unwrap();
+    let (done, hash) = added(&engine, &source, &out).await;
+    assert!(!done, "half the data: still downloading");
+    engine.shutdown().await;
+
+    let engine = TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &keep_all)
+        .await
+        .unwrap();
+    assert!(
+        managed(&engine, &hash, true).await,
+        "the saved state was read"
+    );
+    let start = Instant::now();
+    while engine.progress(&hash).map(|p| p.state) != Some(adm_torrent::TorrentState::Paused) {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "it came back paused: {:?}",
+            engine.progress(&hash).map(|p| p.state)
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    engine.resume(&hash).await.unwrap();
+    engine.shutdown().await;
+}
+
 /// The file map shows which pieces are downloaded (#176): with the data of pieces 1 and 3 of 4
 /// on disk, the session's check finds those two, and the map says so in order.
 #[tokio::test]
@@ -317,4 +357,133 @@ async fn the_piece_map_shows_the_pieces_on_disk() {
     assert!(engine.peers(&hash).is_empty());
     assert!(engine.pieces("0123", 10).is_none());
     engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_files_of_an_added_torrent_can_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let a = contents(3, 2 * PIECE);
+    let b = contents(4, 2 * PIECE);
+    let source = TorrentSource::File(torrent(
+        "pick",
+        &[(&["a.bin"], a.clone()), (&["b.bin"], b.clone())],
+    ));
+    write(&out.join("pick").join("a.bin"), &a);
+    write(&out.join("pick").join("b.bin"), &b);
+    let engine = TorrentEngine::start_offline(out.clone()).await.unwrap();
+    let hash = engine
+        .add(&source, &out, Some(vec![0]), false)
+        .await
+        .unwrap();
+    let total = async |want: u64| {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(30) {
+            if let Some(p) = engine.progress(&hash)
+                && p.state != adm_torrent::TorrentState::Initializing
+                && p.total == want
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    };
+    assert!(total(a.len() as u64).await, "only a.bin was asked for");
+    engine.set_only_files(&hash, &[0, 1]).await.unwrap();
+    assert!(total((a.len() + b.len()) as u64).await, "b.bin was added");
+    assert!(engine.set_only_files(&hash, &[5]).await.is_err());
+    assert!(engine.set_only_files("0123", &[0]).await.is_err());
+    engine.shutdown().await;
+}
+
+/// #434: torrents added at the same moment got the same number in the session, and all but the
+/// first were answered with the first one's torrent. After a restart the numbers go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn torrents_added_at_once_stay_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let out = dir.path().join("out");
+    let source = |i: u8| {
+        let name = format!("t{i}.bin");
+        TorrentSource::File(torrent(&name, &[(&["x"], contents(i, 2 * PIECE))]))
+    };
+    for round in 0..2u8 {
+        let engine =
+            TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &|_: &str| true)
+                .await
+                .unwrap();
+        let sources: Vec<_> = (round * 16..(round + 1) * 16).map(source).collect();
+        let added = futures_join(sources.iter().map(|s| engine.add(s, &out, None, false))).await;
+        for (hash, source) in added.iter().zip(&sources) {
+            assert_eq!(Some(hash.as_ref().unwrap()), source.info_hash().as_ref());
+        }
+        for i in 0..(round + 1) * 16 {
+            assert!(managed(&engine, &source(i).info_hash().unwrap(), true).await);
+        }
+        engine.shutdown().await;
+    }
+}
+
+/// Runs the futures at the same time and returns what they gave, in order.
+async fn futures_join<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
+    let mut all: Vec<_> = futures
+        .map(|f| Box::pin(tokio::task::unconstrained(f)))
+        .collect();
+    let mut out: Vec<Option<F::Output>> = all.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        for (f, o) in all.iter_mut().zip(&mut out) {
+            if o.is_none()
+                && let std::task::Poll::Ready(v) = f.as_mut().poll(cx)
+            {
+                *o = Some(v);
+            }
+        }
+        if out.iter().all(Option::is_some) {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    out.into_iter().flatten().collect()
+}
+
+/// The hash a source says by itself, and the layout of a `.torrent` file without a session.
+#[tokio::test]
+async fn a_source_says_which_torrent_it_is() {
+    let bytes = torrent(
+        "pack",
+        &[
+            (&["a"], contents(1, PIECE)),
+            (&["sub", "b"], contents(2, 9)),
+        ],
+    );
+    let file = TorrentSource::File(bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let meta = engine.inspect(&file).await.unwrap();
+    engine.shutdown().await;
+    assert_eq!(file.info_hash().as_ref(), Some(&meta.info_hash));
+    assert_eq!(file.file_layout(), Some(meta));
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let url = |u: String| TorrentSource::Url(u);
+    assert_eq!(
+        url(format!("magnet:?xt=urn:btih:{hash}&dn=x")).info_hash(),
+        Some(hash.into())
+    );
+    assert_eq!(
+        url("https://example.com/a.torrent".into()).info_hash(),
+        None
+    );
+    assert_eq!(
+        url("https://example.com/a.torrent".into()).file_layout(),
+        None
+    );
+    assert_eq!(
+        TorrentSource::File(b"not a torrent".to_vec()).info_hash(),
+        None
+    );
 }

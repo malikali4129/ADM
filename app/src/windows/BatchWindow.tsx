@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
-import { openMenuAt } from "../components/MenuHost";
+import { RecentDirs } from "../components/RecentDirs";
+import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { FileTile } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
@@ -8,13 +9,18 @@ import { api } from "../lib/api";
 import { fileExtension, formatBytes, hostOf } from "../lib/format";
 import { t, tk, tr } from "../lib/i18n";
 import { categoryIcon, displayName } from "../lib/present";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import type { BatchInfo, StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
 import { pickFolder, win } from "../lib/win";
 
 /** The title the backend gives a batch of links from the clipboard; other titles (page titles) are shown as is. */
 const CLIPBOARD_TITLE = tk("Links from clipboard");
+
+/** Sizes the page didn't say are asked from the servers (#440): this many links at once… */
+const SIZE_REQUESTS = 4;
+/** …and for this many links at most, so a page with thousands doesn't flood a site. */
+const SIZES_ASKED = 200;
 
 /** Inline name editor: Enter or leaving the field keeps the name, Esc drops it. */
 function RenameField({ initial, onDone }: { initial: string; onDone: (v?: string) => void }) {
@@ -59,8 +65,10 @@ export default function BatchWindow({ id }: { id: string }) {
   // Names typed for single links (#144), by address; `editing` is the row being renamed.
   const [names, setNames] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
+  // Sizes found out after the window opened, by address; null: the server doesn't tell.
+  const [sizes, setSizes] = useState<Record<string, number | null>>({});
   const categories = useApp((s) => s.categories);
-  const queues = useApp((s) => s.queues);
+  const showCats = useCategoriesShown();
 
   useEffect(() => {
     void api.getBatch(id).then((b) => {
@@ -69,7 +77,23 @@ export default function BatchWindow({ id }: { id: string }) {
     });
   }, [id]);
 
-  const entries = useMemo(() => batch?.entries ?? [], [batch]);
+  useEffect(() => {
+    const left = (batch?.entries ?? []).filter((e) => e.size == null).slice(0, SIZES_ASKED);
+    let closed = false;
+    const ask = async () => {
+      for (let e = left.shift(); e && !closed; e = left.shift()) {
+        const { url } = e;
+        const size = await api.batchLinkSize(id, url).catch(() => null);
+        if (!closed) setSizes((s) => ({ ...s, [url]: size }));
+      }
+    };
+    for (let i = 0; i < SIZE_REQUESTS; i++) void ask();
+    return () => {
+      closed = true;
+    };
+  }, [batch, id]);
+
+  const entries = useMemo(() => (batch?.entries ?? []).map((e) => ({ ...e, size: e.size ?? sizes[e.url] ?? null })), [batch, sizes]);
   const byCat = useMemo(() => {
     const m: Record<string, number> = {};
     for (const e of entries) m[e.category || "other"] = (m[e.category || "other"] ?? 0) + 1;
@@ -115,12 +139,12 @@ export default function BatchWindow({ id }: { id: string }) {
         </div>
         <TextField value={ext} onChange={setExt} label={t("Filter by extension")} icon="filter" placeholder={t("Extensions: zip pdf")} />
       </div>
-      <div className="gtable batch__table">
+      <div className={`gtable batch__table${showCats ? "" : " nocat"}`}>
         <div className="grow2 h">
           <Checkbox checked={allShown} indeterminate={!allShown && shown.some((e) => checked.has(e.url))} label={t("Select all shown")} onChange={(v) => setAll(v)} />
           <span />
           <span>{t("File")}</span>
-          <span>{t("Category")}</span>
+          {showCats ? <span>{t("Category")}</span> : <span />}
           <span className="r">{t("Size")}</span>
         </div>
         <div className="gtable__rows">
@@ -157,7 +181,7 @@ export default function BatchWindow({ id }: { id: string }) {
                     <Icon name="rename" size={14} />
                   </button>
                 )}
-                <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
+                {showCats && <span className="dim">{displayName(categories.find((c) => c.id === e.category)?.name ?? "—")}</span>}
                 <span className="r tnum">{formatBytes(e.size)}</span>
               </div>
             );
@@ -172,6 +196,7 @@ export default function BatchWindow({ id }: { id: string }) {
           <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
             {t("Browse…")}
           </button>
+          <RecentDirs current={dir} onPick={setDir} />
         </div>
       </div>
       <footer className="dialog__footer">
@@ -185,20 +210,7 @@ export default function BatchWindow({ id }: { id: string }) {
         <span className="sumtext">
           {tr("{selected} of {total} · {size}", { selected: <b>{sel.length}</b>, total: entries.length, size: <b>{formatBytes(sel.reduce((s, e) => s + (e.size ?? 0), 0))}</b> })}
         </span>
-        <div className="split">
-          <button type="button" className="btn" disabled={!sel.length || busy} onClick={() => confirm({ type: "later" })}>
-            {t("Later")}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label={t("Add to queue")}
-            disabled={!sel.length || busy}
-            onClick={(ev) => openMenuAt(ev.currentTarget, [{ heading: t("Add to queue") }, ...queues.map((q) => ({ label: displayName(q.name), icon: "queue" as const, onSelect: () => void confirm({ type: "queue", queueId: q.id }) }))])}
-          >
-            <Icon name="chevron-down" size={13} strokeWidth={2.2} />
-          </button>
-        </div>
+        <SecondaryDownloadButton disabled={!sel.length || busy} onStart={confirm} shortLater />
         <button type="button" className="btn btn--primary" disabled={!sel.length || busy} onClick={() => confirm({ type: "now" })}>
           <Icon name="download" size={15} /> {t("Download {number}", { number: sel.length })}
         </button>

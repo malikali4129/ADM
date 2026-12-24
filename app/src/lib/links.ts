@@ -3,7 +3,7 @@
 import { inTauri } from "./api";
 
 /** ADM on GitHub. */
-export const REPO_URL = "https://github.com/malikali4129/adm";
+export const REPO_URL = "https://github.com/malikali4129/ADM";
 
 export async function openUrl(url: string) {
   if (inTauri) {

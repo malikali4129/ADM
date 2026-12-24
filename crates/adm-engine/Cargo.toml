@@ -10,6 +10,8 @@ description = "ADM download engine: dynamic multi-segment HTTP(S)/FTP(S) downloa
 default = []
 ## Experimental HTTP/3 (QUIC) support via reqwest. Requires `RUSTFLAGS="--cfg reqwest_unstable"`.
 http3 = ["reqwest/http3"]
+## Entry points for the fuzz targets in `fuzz/`. Not part of the public API.
+fuzzing = []
 
 [dependencies]
 tokio = { workspace = true }
@@ -41,6 +43,8 @@ m3u8-rs = "6.0"
 dash-mpd-core = "0.1"
 aes = "0.8"
 cbc = { version = "0.1", features = ["std"] }
+# Undoing a Content-Encoding a server applied although asked not to (#290).
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 chrono = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

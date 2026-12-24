@@ -7,17 +7,25 @@
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
 mod capture;
+mod extract;
 mod grab;
 mod jobs;
 mod peek;
 mod queues;
+mod received;
+mod watch;
 
+pub(crate) use capture::wildcard;
 pub use capture::{
     BatchDecision, CaptureDecision, NewItem, ONE_AT_A_TIME_QUEUE, StartMode, VideoDecision,
     VideoEntry,
 };
+pub use extract::{
+    ArchiveNote, ArchiveState, ExtractOutcome, archive_note, is_extractable, open_choice,
+    opens_when_finished,
+};
 pub use jobs::ItemDetails;
-pub(crate) use jobs::{engine_config, http_preference, proxy_config};
+pub(crate) use jobs::{engine_config, http_preference, proxy_for};
 pub use peek::{PeekProblem, ZipFile};
 
 use crate::categories;
@@ -95,6 +103,8 @@ pub(crate) struct State {
     pub categories: Vec<Category>,
     pub queues: Vec<Queue>,
     pub jobs: HashMap<String, Job>,
+    /// Items whose job is being made (see [`Core::start_item`]).
+    pub starting: HashSet<String>,
     pub captures: HashMap<String, capture::PendingCapture>,
     pub batches: HashMap<String, BatchInfo>,
     pub videos: HashMap<String, VideoCapture>,
@@ -128,6 +138,8 @@ pub(crate) struct Inner {
     pub ext_seen: std::sync::atomic::AtomicI64,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
     pub ffmpeg_path: Mutex<Option<PathBuf>>,
+    /// When a failed video last made ADM look for a newer yt-dlp.
+    pub ytdlp_checked: Mutex<Option<std::time::Instant>>,
     /// One `probe_video` per page at a time: a second request waits for the first's result.
     pub probe_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Version the browser extension reported in its last hello, and how the browser installed
@@ -178,10 +190,18 @@ impl Core {
         }
 
         let mut items: HashMap<String, DownloadItem> = HashMap::new();
+        // What was running when the app died, to start again with "Continue downloads" (#213).
+        let mut interrupted: Vec<(String, bool)> = Vec::new();
         for mut item in db.downloads()? {
             // Anything that was running when the app died is resumable from its checkpoint.
             if item.status.is_active() || item.status == Status::Queued {
+                if !item.trashed {
+                    interrupted.push((item.id.clone(), item.status == Status::Queued));
+                }
                 item.status = Status::Paused;
+                db.upsert_download(&item)?;
+            }
+            if extract::interrupted(&mut item) {
                 db.upsert_download(&item)?;
             }
             items.insert(item.id.clone(), item);
@@ -216,6 +236,7 @@ impl Core {
             speed_history: HashMap::new(),
             dirty: HashSet::new(),
             queue_was_busy: HashSet::new(),
+            starting: HashSet::new(),
             last_schedule_tick: chrono::Local::now().naive_local(),
         };
         let core = Core(Arc::new(Inner {
@@ -239,6 +260,7 @@ impl Core {
                     .unwrap_or(0),
             ),
             ffmpeg_path: Mutex::new(None),
+            ytdlp_checked: Mutex::new(None),
             probe_locks: Mutex::new(HashMap::new()),
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
@@ -263,6 +285,7 @@ impl Core {
         if opts.clipboard {
             core.start_clipboard_monitor();
         }
+        core.start_torrent_watch();
         // Torrents that were active need the session; start it lazily in the background.
         if core
             .0
@@ -281,11 +304,27 @@ impl Core {
         }
         // After an in-app update: continue what was running before the restart.
         core.resume_after_restart();
+        // Closed with downloads running and "Continue downloads when ADM starts" on (#213).
+        if core.settings().downloads.continue_on_start {
+            core.continue_items(interrupted);
+        }
         // HLS/DASH need ffmpeg to join video and audio: find it now, not only after an update.
         let c = core.clone();
         tokio::spawn(async move { c.sync_ffmpeg_path().await });
         let c = core.clone();
         tokio::spawn(async move { c.remove_deleted_files().await });
+        // "Remove finished downloads from the list after…" (#224): a minute after start (the
+        // window and the list come first), then every hour. Changing the setting runs it at once.
+        let weak = Arc::downgrade(&core.0);
+        tokio::spawn(async move {
+            let mut wait = Duration::from_secs(60);
+            loop {
+                tokio::time::sleep(wait).await;
+                let Some(inner) = weak.upgrade() else { break };
+                Core(inner).remove_old_finished().await;
+                wait = Duration::from_secs(3600);
+            }
+        });
         Ok(core)
     }
 
@@ -295,6 +334,17 @@ impl Core {
 
     pub(crate) fn emit(&self, event: CoreEvent) {
         let _ = self.0.events.send(event);
+    }
+
+    /// The "Download complete" sound for something the shell finished by itself: a ADM Send
+    /// transfer. Off when that sound is off.
+    pub fn sound_complete(&self) {
+        let s = self.settings().sounds;
+        if s.enabled && s.on_complete {
+            self.emit(CoreEvent::PlaySound {
+                kind: "complete".into(),
+            });
+        }
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -354,6 +404,13 @@ impl Core {
 
     pub fn settings(&self) -> Settings {
         self.0.state.lock().settings.clone()
+    }
+
+    /// The proxy Settings › Proxy names for a request to `url` made outside the download
+    /// engine (the in-app updater, #381), as one URL with its user name and password inside.
+    /// `None` = no proxy of ADM's own: the system's, or none, or a host on the bypass list.
+    pub fn proxy_url_for(&self, url: &str) -> Option<String> {
+        jobs::explicit_proxy_url(&self.settings(), &url::Url::parse(url).ok()?)
     }
 
     /// Number of running jobs.
@@ -624,27 +681,42 @@ impl Core {
 
     pub(crate) fn start_item(&self, id: &str) -> Result<()> {
         let item = {
-            let st = self.0.state.lock();
-            if st.jobs.contains_key(id) {
+            let mut st = self.0.state.lock();
+            // Two callers at once (a click and the queue) must not make two jobs for one file.
+            if st.jobs.contains_key(id) || st.starting.contains(id) {
                 return Ok(());
             }
-            st.items
+            let item = st
+                .items
                 .get(id)
                 .cloned()
-                .ok_or_else(|| anyhow!("unknown item"))?
+                .ok_or_else(|| anyhow!("unknown item"))?;
+            // A received file (ADM Send) has nothing to download.
+            if item.trashed || item.status == Status::Completed || item.kind == ItemKind::Received {
+                return Ok(());
+            }
+            st.starting.insert(id.to_string());
+            item
         };
-        if item.trashed || item.status == Status::Completed {
-            return Ok(());
-        }
         self.with_item(id, |i| {
             i.status = Status::Connecting;
             i.error = None;
             i.last_try_at = Some(now_ms());
         });
-        let job = jobs::spawn(self, &item)?;
-        self.0.state.lock().jobs.insert(id.to_string(), job);
+        let job = jobs::spawn(self, &item);
+        {
+            let mut st = self.0.state.lock();
+            st.starting.remove(id);
+            st.jobs.insert(id.to_string(), job?);
+        }
         platform_keep_awake(self);
         Ok(())
+    }
+
+    /// Whether the item has a newer job than `serial`.
+    pub(crate) fn started_again(&self, id: &str, serial: u64) -> bool {
+        let st = self.0.state.lock();
+        st.starting.contains(id) || st.jobs.get(id).is_some_and(|j| j.serial() != serial)
     }
 
     pub fn pause_items(&self, ids: &[String]) {
@@ -704,24 +776,7 @@ impl Core {
         if !self.settings().general.remove_deleted_files {
             return 0;
         }
-        let finished: Vec<(String, PathBuf, PathBuf)> = {
-            let st = self.0.state.lock();
-            st.items
-                .values()
-                .filter(|i| {
-                    i.status == Status::Completed
-                        && !i.trashed
-                        && i.kind != ItemKind::Torrent
-                        && !i.file_name.is_empty()
-                })
-                .map(|i| (i.id.clone(), i.save_dir.clone(), i.path()))
-                .collect()
-        };
-        let gone: Vec<String> = finished
-            .into_iter()
-            .filter(|(_, dir, path)| dir.is_dir() && !path.exists())
-            .map(|(id, _, _)| id)
-            .collect();
+        let gone = self.missing_files();
         if gone.is_empty() {
             return 0;
         }
@@ -735,6 +790,71 @@ impl Core {
                 0
             }
         }
+    }
+
+    /// "Remove finished downloads from the list after…" (#224): finished downloads that finished
+    /// longer ago leave the list. Their files stay, and so do downloads kept with "Keep in list".
+    /// Returns how many left.
+    pub async fn remove_old_finished(&self) -> usize {
+        let days = self.settings().general.remove_finished_after_days;
+        if days == 0 {
+            return 0;
+        }
+        let cutoff = now_ms() - i64::from(days) * 86_400_000;
+        let old: Vec<String> = {
+            let st = self.0.state.lock();
+            st.items
+                .values()
+                .filter(|i| {
+                    i.status == Status::Completed
+                        && !i.trashed
+                        && !i.pinned
+                        && i.finished_at.is_some_and(|f| f < cutoff)
+                })
+                .map(|i| i.id.clone())
+                .collect()
+        };
+        if old.is_empty() {
+            return 0;
+        }
+        match self.delete_items(&old, false, true).await {
+            Ok(()) => {
+                tracing::info!(
+                    "removed {} finished downloads older than {days} days",
+                    old.len()
+                );
+                old.len()
+            }
+            Err(e) => {
+                tracing::warn!("could not remove old finished downloads: {e:#}");
+                0
+            }
+        }
+    }
+
+    /// Finished downloads whose file is no longer where ADM saved it: moved, renamed or
+    /// deleted outside ADM (#225). Only where the folder itself is there, so an unplugged drive
+    /// or a network share that's away doesn't count as missing. Torrents (folders of files) aren't
+    /// checked.
+    pub fn missing_files(&self) -> Vec<String> {
+        let finished: Vec<(String, PathBuf, PathBuf)> = {
+            let st = self.0.state.lock();
+            st.items
+                .values()
+                .filter(|i| {
+                    i.status == Status::Completed
+                        && !i.trashed
+                        && i.kind != ItemKind::Torrent
+                        && !i.file_name.is_empty()
+                })
+                .map(|i| (i.id.clone(), i.save_dir.clone(), i.path()))
+                .collect()
+        };
+        finished
+            .into_iter()
+            .filter(|(_, dir, path)| dir.is_dir() && !path.exists())
+            .map(|(id, _, _)| id)
+            .collect()
     }
 
     /// Delete items. With `use_trash` (and not `permanent`) they move to Trash and can be
@@ -755,21 +875,26 @@ impl Core {
                 if let Some(job) = job {
                     job.cancel(delete_files);
                 }
-                if item.kind == ItemKind::Torrent
-                    && let (Some(t), Some(hash)) = (self.0.torrent.get(), jobs::torrent_hash(&item))
-                {
-                    let _ = t.remove(&hash, delete_files).await;
+                if item.kind == ItemKind::Torrent {
+                    self.forget_torrent(&item, delete_files).await;
                 }
-            } else if let Some(job) = self.0.state.lock().jobs.get(id) {
+            } else {
                 // Into the trash: pause (not cancel) so the resume point is saved and the
                 // download continues where it stopped once it is restored.
-                job.pause();
+                if let Some(job) = self.0.state.lock().jobs.get(id) {
+                    job.pause();
+                }
+                // A torrent leaves the session, or it keeps its files open and the next start
+                // loads it again (#428). Restored, it is added again and its data checked.
+                if item.kind == ItemKind::Torrent {
+                    self.forget_torrent(&item, false).await;
+                }
             }
             if delete_files {
-                remove_item_files(&item);
+                remove_item_files(&item, &self.files_of_others(&item));
             } else if leaving_list && item.status != Status::Completed {
                 // A partial file can't be resumed once its item is gone: don't leave it behind.
-                remove_partial_files(&item);
+                remove_partial_files(&item, &self.files_of_others(&item));
             }
             if !leaving_list {
                 self.with_item(id, |i| {
@@ -795,6 +920,67 @@ impl Core {
             self.emit(CoreEvent::ItemsRemoved(removed));
         }
         Ok(())
+    }
+
+    /// The files on disk that belong to the list's other items. Two items can have the same name
+    /// (one failed or its file was moved away, then the other came): deleting one used to delete
+    /// the file the other was still writing (#392, #433).
+    fn files_of_others(&self, item: &DownloadItem) -> FilesOfOthers {
+        let st = self.0.state.lock();
+        let mut files = FilesOfOthers::default();
+        for other in st.items.values().filter(|o| o.id != item.id) {
+            let running = st.jobs.get(&other.id).and_then(Job::part_path);
+            files.0.extend(
+                running
+                    .or_else(|| resume_part_path(other))
+                    .map(|p| path_key(&p)),
+            );
+            let newer = item.status != Status::Completed || other.finished_at > item.finished_at;
+            if other.status == Status::Completed && newer && !other.file_name.is_empty() {
+                files.0.insert(path_key(&other.path()));
+            }
+        }
+        files
+    }
+
+    /// Takes an item's torrent out of the session and, when asked, deletes its files. Another
+    /// item with the same torrent keeps it.
+    async fn forget_torrent(&self, item: &DownloadItem, delete_files: bool) {
+        let hash = jobs::torrent_hash(item);
+        if hash
+            .as_ref()
+            .is_some_and(|h| self.torrent_in_use(h, &item.id))
+        {
+            return;
+        }
+        let removed = match (self.0.torrent.get(), hash) {
+            (Some(t), Some(hash)) => t.remove(&hash, delete_files).await.is_ok(),
+            _ => false,
+        };
+        // Finished, trashed before, or ADM just started: the session doesn't know it, and a
+        // torrent with several files is a folder, not one file.
+        if delete_files
+            && !removed
+            && let Some(meta) = jobs::torrent_layout(item)
+        {
+            let dir = item.save_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let all: Vec<usize> = meta.files.iter().map(|f| f.index).collect();
+                adm_torrent::delete_files(&dir, &meta, &all);
+            })
+            .await;
+        }
+    }
+
+    /// Whether another download in the list (not finished, not in the trash) has this torrent.
+    pub(crate) fn torrent_in_use(&self, hash: &str, but: &str) -> bool {
+        self.0.state.lock().items.values().any(|i| {
+            i.id != but
+                && i.kind == ItemKind::Torrent
+                && !i.trashed
+                && i.status != Status::Completed
+                && jobs::torrent_hash(i).is_some_and(|h| h.eq_ignore_ascii_case(hash))
+        })
     }
 
     pub fn restore_items(&self, ids: &[String]) {
@@ -824,10 +1010,29 @@ impl Core {
             .lock()
             .items
             .values()
-            .filter(|i| i.status == Status::Completed && !i.trashed)
+            .filter(|i| i.status == Status::Completed && !i.trashed && !i.pinned)
             .map(|i| i.id.clone())
             .collect();
         self.delete_items(&ids, false, false).await
+    }
+
+    /// Keep downloads in the list when "Remove completed" clears the others (#217), or stop.
+    pub fn set_pinned(&self, ids: &[String], pinned: bool) {
+        for id in ids {
+            self.with_item(id, |i| i.pinned = pinned);
+        }
+    }
+
+    /// Settings › Statistics: totals of the downloads finished so far.
+    pub fn statistics(&self) -> Result<crate::stats::Statistics> {
+        // Without the sites hidden from them (PR #380), for the page and for agents alike.
+        let hidden = self.0.state.lock().settings.hidden_statistics_sites.clone();
+        Ok(self.0.db.statistics_excluding(&hidden)?)
+    }
+
+    /// Settings › Statistics › Clear.
+    pub fn clear_statistics(&self) -> Result<()> {
+        Ok(self.0.db.clear_stats()?)
     }
 
     /// Download again from scratch (keeps settings, discards data).
@@ -837,7 +1042,12 @@ impl Core {
             job.cancel(true);
         }
         let item = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
-        remove_item_files(&item);
+        // Received from another device: there's no address to fetch it from again, and its file
+        // must stay.
+        if item.kind == ItemKind::Received {
+            return Err(anyhow!("A received file can't be downloaded again"));
+        }
+        remove_item_files(&item, &self.files_of_others(&item));
         self.with_item(id, |i| {
             i.downloaded = 0;
             i.resume = None;
@@ -845,6 +1055,7 @@ impl Core {
             i.error = None;
             i.finished_at = None;
             i.trashed = false;
+            extract::clear_note(i);
         });
         self.start_item(id)
     }
@@ -983,6 +1194,14 @@ impl Core {
 
     async fn handle_outcome(&self, outcome: JobOutcome) {
         let id = outcome.id.clone();
+        // A job can end before `start_item` has put it on the list.
+        while self.0.state.lock().starting.contains(&id) {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        if self.started_again(&id, outcome.serial) {
+            // "Download again" while it ran: the old job's end says nothing about the new one.
+            return;
+        }
         self.0.state.lock().jobs.remove(&id);
         platform_keep_awake(self);
         match outcome.result {
@@ -1032,13 +1251,30 @@ impl Core {
                 });
                 if let Some(item) = item {
                     let s = self.settings();
+                    if item.status == Status::Completed
+                        && s.downloads.mark_of_the_web
+                        && !matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+                    {
+                        // The Mark of the Web, as the engine gives what it fetches itself.
+                        let (url, referer) = (item.url.clone(), item.referer.clone());
+                        let _ = tokio::task::spawn_blocking(move || {
+                            adm_engine::zone::mark_all(&path, &url, referer.as_deref())
+                        })
+                        .await;
+                    }
                     if item.status == Status::Completed {
+                        // Settings › Statistics.
+                        if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
+                            tracing::warn!("statistics: {e}");
+                        }
                         if s.sounds.enabled && s.sounds.on_complete {
                             self.emit(CoreEvent::PlaySound {
                                 kind: "complete".into(),
                             });
                         }
-                        self.emit(CoreEvent::Completed(item));
+                        self.emit(CoreEvent::Completed(item.clone()));
+                        // Extract it, open it (Settings › Downloads, #339, #391).
+                        self.after_completion(&item);
                     } else {
                         self.emit(CoreEvent::Failed(item));
                     }
@@ -1093,7 +1329,10 @@ impl Core {
 
     pub(crate) async fn torrent_engine(&self) -> Result<&adm_torrent::TorrentEngine> {
         let data_dir = self.0.data_dir.clone();
-        let default_dir = self.settings().downloads.default_dir;
+        let settings = self.settings();
+        let default_dir = settings.downloads.default_dir.clone();
+        let proxy = jobs::torrent_proxy_url(&settings);
+        let port = settings.connection.torrent_port;
         let keep = self.torrents_to_keep();
         let engine = self
             .0
@@ -1103,6 +1342,8 @@ impl Core {
                     &data_dir.join("torrent-session"),
                     default_dir,
                     &|hash| keep(hash),
+                    proxy,
+                    port,
                 )
                 .await
             })
@@ -1119,8 +1360,8 @@ impl Core {
     }
 
     /// Which saved torrents the session should load again: the ones of downloads that aren't
-    /// finished. A finished torrent loaded again holds its files open and brings deleted ones
-    /// back (#82). Torrents no download knows are dropped too, unless an unfinished torrent's
+    /// finished or in the trash (#428). Such a torrent loaded again holds its files open and
+    /// brings deleted ones back (#82). Torrents no download knows are dropped too, unless an unfinished torrent's
     /// hash isn't known yet (it might be that one).
     fn torrents_to_keep(&self) -> impl Fn(&str) -> bool + Send + Sync + 'static {
         let mut active = std::collections::HashSet::new();
@@ -1130,7 +1371,10 @@ impl Core {
             if i.kind != ItemKind::Torrent {
                 continue;
             }
-            match (jobs::torrent_hash(i), i.status == Status::Completed) {
+            match (
+                jobs::torrent_hash(i),
+                i.status == Status::Completed || i.trashed,
+            ) {
                 (Some(h), false) => {
                     active.insert(h.to_ascii_lowercase());
                 }
@@ -1192,6 +1436,11 @@ impl Core {
         let Ok(list) = serde_json::from_slice::<Vec<(String, bool)>>(&data) else {
             return;
         };
+        self.continue_items(list);
+    }
+
+    /// Starts again downloads that were running (`false`) or waiting in a queue (`true`).
+    fn continue_items(&self, list: Vec<(String, bool)>) {
         let mut start = Vec::new();
         for (id, queued) in list {
             let Some(item) = self.item(&id) else { continue };
@@ -1326,8 +1575,13 @@ impl Core {
             .compression_method(zip::CompressionMethod::Deflated);
         let mut settings = self.settings();
         settings.proxy.password = String::new();
+        // Which sites someone keeps out of their statistics is nobody else's business.
+        settings.hidden_statistics_sites.clear();
         if !settings.hugging_face.token.is_empty() {
             settings.hugging_face.token = "(set)".into();
+        }
+        for p in &mut settings.archives.passwords {
+            *p = "(set)".into();
         }
         zip.start_file("settings.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(&settings)?.as_bytes())?;
@@ -1398,11 +1652,30 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-fn remove_item_files(item: &DownloadItem) {
-    if file_name_stays_inside(item) {
+/// See [`Core::files_of_others`].
+#[derive(Default)]
+struct FilesOfOthers(HashSet<PathBuf>);
+
+impl FilesOfOthers {
+    fn has(&self, path: &Path) -> bool {
+        self.0.contains(&path_key(path))
+    }
+}
+
+/// The path as the file systems of Windows and macOS compare it.
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn remove_item_files(item: &DownloadItem, others: &FilesOfOthers) {
+    if file_name_stays_inside(item) && !others.has(&item.path()) {
         let _ = std::fs::remove_file(item.path());
     }
-    remove_partial_files(item);
+    remove_partial_files(item, others);
 }
 
 /// Whether the item's file name, joined to its folder, stays in that folder. A name can come
@@ -1462,8 +1735,8 @@ fn resume_part_path(item: &DownloadItem) -> Option<PathBuf> {
 }
 
 /// The in-progress file, its sidecar directory and a video's temp folder.
-fn remove_partial_files(item: &DownloadItem) {
-    if let Some(part) = resume_part_path(item) {
+fn remove_partial_files(item: &DownloadItem, others: &FilesOfOthers) {
+    if let Some(part) = resume_part_path(item).filter(|p| !others.has(p)) {
         // Only ADM's own partial files/folders (the path may come from an imported list).
         let name = part
             .file_name()
@@ -1472,17 +1745,22 @@ fn remove_partial_files(item: &DownloadItem) {
         if name.ends_with(".admpart.d") && part.is_dir() {
             let _ = std::fs::remove_dir_all(&part);
         } else if name.ends_with(".admpart") {
-            let _ = std::fs::remove_file(&part);
+            adm_engine::remove_part_file(&part);
         }
     }
     if file_name_stays_inside(item) {
         let mut part = item.path().into_os_string();
         part.push(".admpart");
         let part = PathBuf::from(part);
-        let _ = std::fs::remove_file(&part);
+        if !others.has(&part) {
+            adm_engine::remove_part_file(&part);
+        }
         let mut side = part.into_os_string();
         side.push(".d");
-        let _ = std::fs::remove_dir_all(PathBuf::from(side));
+        let side = PathBuf::from(side);
+        if !others.has(&side) {
+            let _ = std::fs::remove_dir_all(side);
+        }
     }
     if item.kind == ItemKind::Video {
         let _ = std::fs::remove_dir_all(jobs::video_temp_dir(item));
@@ -1490,8 +1768,63 @@ fn remove_partial_files(item: &DownloadItem) {
 }
 
 #[cfg(test)]
+mod torrent_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #224: finished downloads leave the list after the chosen days; newer ones, unfinished ones
+    /// and kept ones ("Keep in list") stay.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn old_finished_downloads_leave_the_list_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(CoreOptions {
+            data_dir: dir.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        let ids: Vec<String> = core
+            .add_items(
+                (0..4)
+                    .map(|i| NewItem {
+                        url: format!("https://example.invalid/f{i}.zip"),
+                        save_dir: Some(dir.path().join("dl")),
+                        ..Default::default()
+                    })
+                    .collect(),
+                StartMode::Later,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        let day = 86_400_000;
+        let set = |id: &str, finished: Option<i64>, pinned: bool| {
+            core.with_item(id, |i| {
+                i.status = if finished.is_some() {
+                    Status::Completed
+                } else {
+                    Status::Paused
+                };
+                i.finished_at = finished;
+                i.pinned = pinned;
+            });
+        };
+        set(&ids[0], Some(now_ms() - 10 * day), false); // old: goes
+        set(&ids[1], Some(now_ms() - day / 2), false); // today: stays
+        set(&ids[2], Some(now_ms() - 10 * day), true); // kept: stays
+        set(&ids[3], None, false); // unfinished: stays
+        assert_eq!(core.remove_old_finished().await, 0, "off by default");
+        core.update_settings(&serde_json::json!({"general": {"removeFinishedAfterDays": 7}}))
+            .unwrap();
+        assert_eq!(core.remove_old_finished().await, 1);
+        assert!(core.item(&ids[0]).is_none());
+        assert!(ids[1..].iter().all(|id| core.item(id).is_some()));
+        core.shutdown().await;
+    }
 
     /// GHSA-p4jr-mgjh-7vfr: deleting a download with its files removes only what is in its
     /// folder, whatever its name says.
@@ -1511,19 +1844,19 @@ mod tests {
         hostile.push(outside.to_string_lossy().into_owned());
         for name in &hostile {
             assert!(!file_name_stays_inside(&item(name)), "{name}");
-            remove_item_files(&item(name));
+            remove_item_files(&item(name), &FilesOfOthers::default());
             assert!(outside.exists(), "{name} removed a file outside the folder");
         }
         // The item's own file still goes.
         let own = save_dir.join("file.zip");
         std::fs::write(&own, "x").unwrap();
         assert!(file_name_stays_inside(&item("file.zip")));
-        remove_item_files(&item("file.zip"));
+        remove_item_files(&item("file.zip"), &FilesOfOthers::default());
         assert!(!own.exists());
         // So does its partial file.
         let part = save_dir.join("next.zip.admpart");
         std::fs::write(&part, "x").unwrap();
-        remove_item_files(&item("next.zip"));
+        remove_item_files(&item("next.zip"), &FilesOfOthers::default());
         assert!(!part.exists());
     }
 }

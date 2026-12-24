@@ -15,7 +15,7 @@ use adm_engine::{
 };
 use adm_video::{
     AudioFormat, Choice, ChoiceKind, Container, OutputOptions, Plan, Probe, RequestContext,
-    SponsorBlockMode, Stage, StreamRole, VideoOptions, YtProgress,
+    SponsorBlockMode, Stage, StreamRole, SubtitleFiles, VideoOptions, YtProgress,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -45,6 +45,8 @@ pub struct TorrentDetails {
     pub pieces: Option<adm_torrent::TorrentPieces>,
     /// The connected peers, the ones that sent the most first.
     pub peers: Vec<PeerInfo>,
+    /// How many peers the torrent knows of, connected or not.
+    pub known: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -62,6 +64,8 @@ const PIECE_RUNS: usize = 160;
 
 pub(crate) struct JobOutcome {
     pub id: String,
+    /// Which job of the item ended ([`Job::serial`]).
+    pub serial: u64,
     pub result: JobResult,
 }
 
@@ -89,13 +93,36 @@ pub(crate) enum Job {
     Torrent(Arc<TorrentJob>),
 }
 
+/// A number no other job has: an item started again has a new job while its old one still stops.
+fn next_serial() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) struct EngineJob {
+    serial: u64,
     handle: DownloadHandle,
     /// Status detail shown in the list ("Retrying in 4 s", "Server allows 4 connections").
     detail: Mutex<Option<String>>,
 }
 
 impl Job {
+    pub fn serial(&self) -> u64 {
+        match self {
+            Job::Engine(j) => j.serial,
+            Job::Video(j) => j.serial,
+            Job::Torrent(j) => j.serial,
+        }
+    }
+
+    /// The unfinished file (or a stream's work folder) the job writes, once it has one.
+    pub fn part_path(&self) -> Option<PathBuf> {
+        match self {
+            Job::Engine(j) => j.handle.part_path(),
+            Job::Video(_) | Job::Torrent(_) => None,
+        }
+    }
+
     pub fn progress(&self, item: &DownloadItem) -> Progress {
         match self {
             Job::Engine(j) => {
@@ -289,11 +316,75 @@ pub(crate) fn proxy_config(s: &Settings) -> ProxyConfig {
     }
 }
 
-fn proxy_url(s: &Settings) -> Option<String> {
+/// The proxy for a request to `url`: none for a host on the bypass list (#262). The system
+/// proxy keeps its own exceptions.
+pub(crate) fn proxy_for(s: &Settings, url: &Url) -> ProxyConfig {
     match proxy_config(s) {
-        ProxyConfig::Http { url, .. } | ProxyConfig::Socks5 { url, .. } => Some(url),
+        ProxyConfig::Http { .. } | ProxyConfig::Socks5 { .. }
+            if url
+                .host_str()
+                .is_some_and(|h| adm_video::proxy_bypassed(h, &s.proxy.bypass)) =>
+        {
+            ProxyConfig::None
+        }
+        p => p,
+    }
+}
+
+/// An HTTP or SOCKS5 proxy set in Settings › Proxy for a request to `url`, as one URL (#381:
+/// the updater). The system proxy, no proxy and bypassed hosts give `None`.
+pub(crate) fn explicit_proxy_url(s: &Settings, url: &Url) -> Option<String> {
+    match proxy_for(s, url) {
+        ProxyConfig::Http { .. } | ProxyConfig::Socks5 { .. } => proxy_url(s),
         _ => None,
     }
+}
+
+/// The proxy for the torrent session's connections to peers (#363): a SOCKS5 proxy when
+/// Settings › Proxy says so, as the `socks5://` URL librqbit takes.
+pub(crate) fn torrent_proxy_url(s: &Settings) -> Option<String> {
+    if !s.proxy.torrents || !matches!(proxy_config(s), ProxyConfig::Socks5 { .. }) {
+        return None;
+    }
+    let mut url = Url::parse(&proxy_url(s)?).ok()?;
+    if url.scheme() == "socks5h" {
+        url.set_scheme("socks5").ok()?;
+    }
+    (url.scheme() == "socks5" && url.host_str().is_some() && url.port().is_some())
+        .then(|| url.to_string())
+}
+
+/// The proxy as one URL, for yt-dlp and the tool downloads: its user name and password go
+/// inside, percent-encoded (#262: SOCKS5 with a password failed for videos without them).
+fn proxy_url(s: &Settings) -> Option<String> {
+    let (url, username, password) = match proxy_config(s) {
+        ProxyConfig::Http {
+            url,
+            username,
+            password,
+        }
+        | ProxyConfig::Socks5 {
+            url,
+            username,
+            password,
+        } => (url, username, password),
+        _ => return None,
+    };
+    let Some(user) = username else {
+        return Some(url);
+    };
+    let Ok(mut parsed) = Url::parse(&url) else {
+        return Some(url);
+    };
+    if parsed.set_username(&user).is_err()
+        || parsed
+            .set_password(Some(password.as_deref().unwrap_or("")))
+            .is_err()
+    {
+        return Some(url);
+    }
+    // `Url` adds a "/" path to http URLs; yt-dlp takes the proxy either way.
+    Some(parsed.to_string())
 }
 
 pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
@@ -326,6 +417,7 @@ pub(crate) fn video_options(s: &Settings) -> VideoOptions {
         cookies_from_browser: (!s.video.cookies_from_browser.is_empty())
             .then(|| s.video.cookies_from_browser.clone()),
         proxy: proxy_url(s),
+        proxy_bypass: s.proxy.bypass.clone(),
         preferred_codec: (!s.video.preferred_codec.is_empty())
             .then(|| s.video.preferred_codec.clone()),
         ..VideoOptions::default()
@@ -440,6 +532,27 @@ pub(crate) fn set_request_auth(item: &mut DownloadItem, username: String, passwo
     }
 }
 
+/// Where a torrent item's torrent comes from: the magnet or `.torrent` it was added with.
+pub(crate) fn torrent_source(item: &DownloadItem) -> Result<adm_torrent::TorrentSource> {
+    let spec = item.request.as_ref();
+    match spec.and_then(|s| s.get("source")).filter(|s| !s.is_null()) {
+        Some(s) => serde_json::from_value(s.clone()).context("unreadable torrent source"),
+        // A link to a .torrent file added as a download had no torrent of its own (#20): the
+        // torrent engine reads it from the link.
+        None if super::capture::is_torrent_link(&item.url) => Ok(
+            adm_torrent::TorrentSource::Url(item.url.trim().to_string()),
+        ),
+        None => anyhow::bail!("missing torrent source"),
+    }
+}
+
+/// The files a torrent item downloads (indexes), when not all of them.
+fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
+    spec.get("onlyFiles")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+}
+
 pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
     item.request
         .as_ref()?
@@ -448,9 +561,45 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
         .map(String::from)
 }
 
+/// The files (indexes) ADM made for a torrent without being asked for them: the session
+/// creates every file of a torrent. They go once the torrent is finished.
+fn placeholder_files(item: &DownloadItem) -> Vec<usize> {
+    item.request
+        .as_ref()
+        .and_then(|r| r.get("placeholders"))
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// What a torrent item's files are called, also when the session doesn't have the torrent (any
+/// more): from its `.torrent` file, else (a magnet link, a link to a `.torrent`) as noted when
+/// it was added.
+pub(crate) fn torrent_layout(item: &DownloadItem) -> Option<adm_torrent::TorrentMeta> {
+    if let Some(v) = item.request.as_ref().and_then(|r| r.get("layout")) {
+        return serde_json::from_value(v.clone()).ok();
+    }
+    torrent_source(item).ok()?.file_layout()
+}
+
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
     item.save_dir
         .join(format!(".adm-{}", &item.id[..item.id.len().min(12)]))
+}
+
+/// Removes a video's work folder. Windows can hold a file in it for a moment after its stream
+/// is done (an antivirus scan, the search indexer), and a folder that stays shows up next to the
+/// video (#108): a few tries before giving up.
+async fn remove_temp_dir(dir: &Path) {
+    for attempt in 1..=5u64 {
+        match tokio::fs::remove_dir_all(dir).await {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) if attempt == 5 => {
+                tracing::warn!("couldn't remove {}: {e}", dir.display());
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(250 * attempt)).await,
+        }
+    }
 }
 
 pub(crate) fn choice_is_audio(choice: &serde_json::Value) -> bool {
@@ -494,6 +643,8 @@ pub(crate) struct ProbeFailure {
     pub needs_auth: bool,
     /// The site lets only a browser download it (a bot check, or a web page instead of the file).
     pub browser_only: bool,
+    /// The server has nothing at this address (404, 410).
+    pub not_found: bool,
 }
 
 /// The request a capture's link is tried with (and its "What's inside" read): the link's own
@@ -501,7 +652,7 @@ pub(crate) struct ProbeFailure {
 /// the settings. `None` for an address that isn't one.
 pub(crate) fn capture_request(n: &NewItem, settings: &Settings) -> Option<DownloadRequest> {
     let mut req: DownloadRequest = serde_json::from_value(request_json(n, settings)).ok()?;
-    req.proxy = Some(proxy_config(settings));
+    req.proxy = Some(proxy_for(settings, &req.url));
     req.http = http_preference(settings);
     crate::huggingface::authorize(&mut req, settings);
     Some(req)
@@ -516,6 +667,7 @@ pub(crate) async fn probe(
         message: "Invalid address".into(),
         needs_auth: false,
         browser_only: false,
+        not_found: false,
     })?;
     req.expect_file = n
         .file_name
@@ -539,12 +691,14 @@ pub(crate) async fn probe(
                     | EngineError::WebPage
                     | EngineError::Http { status: 403 }
             ),
+            not_found: matches!(e, EngineError::Http { status: 404 | 410 }),
             message: e.user_message(),
         }),
         Err(_) => Err(ProbeFailure {
             message: "The server did not answer in time".into(),
             needs_auth: false,
             browser_only: false,
+            not_found: false,
         }),
     }
 }
@@ -557,6 +711,7 @@ pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
         ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true),
         ItemKind::Video => Ok(VideoJob::spawn(core, item)),
         ItemKind::Torrent => Ok(TorrentJob::spawn(core, item)),
+        ItemKind::Received => Err(anyhow!("A received file has nothing to download")),
     }
 }
 
@@ -584,10 +739,11 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     req.expect_file = crate::categories::is_binary_file_name(&item.file_name);
     req.connections = item.connections.max(1);
     req.speed_limit = item.speed_limit;
-    req.proxy = Some(proxy_config(settings));
+    req.proxy = Some(proxy_for(settings, &req.url));
     req.http = http_preference(settings);
     req.max_retries = Some(settings.downloads.max_retries);
     req.use_server_timestamp = settings.downloads.use_server_timestamp;
+    req.mark_of_the_web = settings.downloads.mark_of_the_web;
     if let Some(c) = item.checksum.as_deref().and_then(parse_checksum) {
         req.checksum = Some(c);
     }
@@ -635,11 +791,24 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         {
             m.variant = sel;
         }
-        core.0.engine.start_media(m, resume, limiters)
+        let core = core.clone();
+        let engine = core.0.engine.clone();
+        // Asked for only when the sound is in a track of its own and there's no ffmpeg (#447).
+        let find = Box::pin(async move {
+            if let Err(e) = core.ensure_ffmpeg().await {
+                tracing::warn!("the sound stays in a file of its own, without ffmpeg: {e:#}");
+                return None;
+            }
+            core.sync_ffmpeg_path().await;
+            core.0.ffmpeg_path.lock().clone()
+        });
+        engine.start_media_with(m, resume, limiters, Some(find))
     } else {
         core.0.engine.start(req, resume, limiters)
     };
+    let serial = next_serial();
     let job = Arc::new(EngineJob {
+        serial,
         handle: handle.clone(),
         detail: Mutex::new(None),
     });
@@ -712,7 +881,7 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
                 resumable: matches!(e, EngineError::RangeNotSupported).then_some(false),
             },
         };
-        let _ = core3.0.outcomes.send(JobOutcome { id, result });
+        let _ = core3.0.outcomes.send(JobOutcome { id, serial, result });
     });
     Ok(Job::Engine(job))
 }
@@ -739,6 +908,7 @@ struct VideoState {
 }
 
 pub(crate) struct VideoJob {
+    serial: u64,
     state: Mutex<VideoState>,
     /// Engine handles of the accelerated streams currently downloading.
     handles: Mutex<Vec<DownloadHandle>>,
@@ -749,6 +919,7 @@ pub(crate) struct VideoJob {
 impl VideoJob {
     fn spawn(core: &Core, item: &DownloadItem) -> Job {
         let job = Arc::new(VideoJob {
+            serial: next_serial(),
             state: Mutex::new(VideoState {
                 status: Status::Connecting,
                 detail: Some("Resolving formats".into()),
@@ -768,7 +939,10 @@ impl VideoJob {
             let result = match (result, stop) {
                 (_, Some(StopKind::Pause)) => JobResult::Paused { resume },
                 (_, Some(StopKind::Cancel | StopKind::CancelDelete)) => {
-                    if stop == Some(StopKind::CancelDelete) {
+                    // Started again meanwhile: the new job works in the same folder.
+                    if stop == Some(StopKind::CancelDelete)
+                        && !core.started_again(&item.id, j.serial)
+                    {
                         let _ = tokio::fs::remove_dir_all(video_temp_dir(&item)).await;
                     }
                     JobResult::Cancelled
@@ -782,6 +956,7 @@ impl VideoJob {
             };
             let _ = core.0.outcomes.send(JobOutcome {
                 id: item.id.clone(),
+                serial: j.serial,
                 result,
             });
         });
@@ -886,7 +1061,27 @@ impl VideoJob {
         (!states.is_empty()).then(|| serde_json::json!({ "streams": states }))
     }
 
+    /// Runs the job; a site that turned an outdated yt-dlp away gets a second try with a newer
+    /// one, if there is one.
     async fn run(&self, core: &Core, item: &DownloadItem) -> Result<(PathBuf, u64)> {
+        match self.run_once(core, item).await {
+            Err(e)
+                if self.stop.lock().is_none()
+                    && outdated_ytdlp(&format!("{e:#}"))
+                    && core.newer_ytdlp().await
+                    && self.stop.lock().is_none() =>
+            {
+                tracing::info!("{e:#}; trying again with a newer yt-dlp");
+                self.handles.lock().clear();
+                // The name may have been filled in by the first try.
+                let item = core.item(&item.id).unwrap_or_else(|| item.clone());
+                self.run_once(core, &item).await
+            }
+            done => done,
+        }
+    }
+
+    async fn run_once(&self, core: &Core, item: &DownloadItem) -> Result<(PathBuf, u64)> {
         let settings = core.settings();
         let spec = item.request.clone().unwrap_or_default();
         let page_url = spec
@@ -925,6 +1120,13 @@ impl VideoJob {
         };
         // The formats for the container asked for (the dialog's, else Settings › Video): the
         // choice's container is what the file is merged into.
+        let stored_choice: Option<Choice> = spec
+            .get("choice")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok());
+        if let Some(lang) = stored_choice.as_ref().and_then(|c| c.audio_lang.as_deref()) {
+            adm_video::choices::keep_audio_language(&mut info.formats, lang);
+        }
         info.choices = video.choices(&info, wanted_container(spec.get("options"), &settings));
         let renamed = adopt_name(core, item, &info, &settings, &page_url);
         let item = &renamed;
@@ -936,10 +1138,6 @@ impl VideoJob {
         {
             return Err(anyhow!("The chosen part starts after the end of the video"));
         }
-        let stored_choice: Option<Choice> = spec
-            .get("choice")
-            .cloned()
-            .and_then(|v| serde_json::from_value(v).ok());
         let choice = pick_choice(&info.choices, stored_choice.as_ref(), &settings)
             .ok_or_else(|| anyhow!("No downloadable format (DRM-protected or unsupported)"))?;
 
@@ -960,7 +1158,13 @@ impl VideoJob {
                     );
                     self.handles.lock().clear();
                     let job = video.plan_ytdlp_forced(&info, &choice, &opts, &ctx);
-                    self.run_ytdlp(core, job).await
+                    let done = self.run_ytdlp(core, job).await;
+                    // yt-dlp saved the video by itself: what the first try downloaded is of no
+                    // use now, and its folder would stay next to the video (#108).
+                    if done.is_ok() {
+                        remove_temp_dir(&video_temp_dir(item)).await;
+                    }
+                    done
                 }
                 Err(e) => Err(e),
             },
@@ -1049,9 +1253,14 @@ impl VideoJob {
             };
             req.max_request_size = s.chunk_size;
             req.speed_limit = item.speed_limit;
-            req.proxy = Some(proxy_config(&settings));
+            req.proxy = Some(proxy_for(&settings, &req.url));
             let key = piece.map_or(&s.file_name, |p| &p.body);
             let resume = stored.get(key).cloned().map(|st| st.with_url(url));
+            // A stream an earlier run finished is in place: a finished download keeps no resume
+            // state, and starting it again overwrote it from the first byte (#270).
+            if resume.is_none() && temp.join(key).is_file() {
+                continue;
+            }
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
             if s.optional {
                 optional.push(h.clone());
@@ -1070,6 +1279,11 @@ impl VideoJob {
                     tracing::info!("optional stream skipped: {}", e.user_message())
                 }
                 Err(EngineError::Paused) | Err(EngineError::Cancelled) => {
+                    // The resume state is read once this returns: let the other streams finish
+                    // stopping first, or theirs is lost and they start over (#270).
+                    for (other, _) in &handles {
+                        let _ = other.wait().await;
+                    }
                     return Err(anyhow!("stopped"));
                 }
                 Err(e) => {
@@ -1118,7 +1332,7 @@ impl VideoJob {
                 }
             }
         };
-        let _ = tokio::fs::remove_dir_all(&temp).await;
+        remove_temp_dir(&temp).await;
         let size = tokio::fs::metadata(&out)
             .await
             .map(|m| m.len())
@@ -1229,6 +1443,14 @@ fn room_to_merge(needed: u64, free: Option<u64>) -> std::result::Result<(), NotE
     }
 }
 
+/// Whether yt-dlp failed in a way a newer one often fixes: YouTube refusing the file (its
+/// addresses change every few weeks), or an error yt-dlp itself calls unexpected.
+fn outdated_ytdlp(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("yt-dlp failed")
+        && (m.contains("http error 403") || m.contains("confirm you are on the latest version"))
+}
+
 /// Installs yt-dlp and deno on first use, and ADM's own yt-dlp when the system's is too old for
 /// YouTube (#43). Offline, an old yt-dlp still works for other sites, so only a tool that is
 /// still missing is an error.
@@ -1294,7 +1516,7 @@ async fn find_part(
         let url = Url::parse(&s.url).context("stream URL")?;
         let mut req = DownloadRequest::new(url, temp.to_path_buf());
         req.headers = s.headers.clone();
-        req.proxy = Some(proxy_config(&settings));
+        req.proxy = Some(proxy_for(&settings, &req.url));
         let mut file = core.0.engine.remote_file(&req).map_err(engine_err)?;
         let mut head = file.read(0, index::HEAD).await.map_err(engine_err)?;
         let ix = loop {
@@ -1407,12 +1629,18 @@ fn output_options(
         },
         embed_subtitles: v.embed_subtitles,
         write_subtitles: v.write_subtitles,
+        subtitle_format: if v.subtitle_format == "original" {
+            SubtitleFiles::Original
+        } else {
+            SubtitleFiles::Srt
+        },
         sub_langs: v
             .subtitle_langs
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
+        auto_subtitles: v.auto_subtitles,
         embed_thumbnail: v.embed_thumbnail,
         embed_metadata: v.embed_metadata,
         embed_chapters: v.embed_chapters,
@@ -1492,6 +1720,7 @@ fn pick_choice(choices: &[Choice], stored: Option<&Choice>, settings: &Settings)
 // ----- torrent ------------------------------------------------------------------------------
 
 pub(crate) struct TorrentJob {
+    serial: u64,
     hash: Mutex<Option<String>>,
     stop: CancellationToken,
     last: Mutex<Option<adm_torrent::TorrentProgress>>,
@@ -1538,6 +1767,7 @@ impl PeerRates {
 impl TorrentJob {
     fn spawn(core: &Core, item: &DownloadItem) -> Job {
         let job = Arc::new(TorrentJob {
+            serial: next_serial(),
             hash: Mutex::new(torrent_hash(item)),
             stop: CancellationToken::new(),
             last: Mutex::new(None),
@@ -1559,6 +1789,7 @@ impl TorrentJob {
             };
             let _ = core.0.outcomes.send(JobOutcome {
                 id: item.id.clone(),
+                serial: j.serial,
                 result,
             });
         });
@@ -1576,6 +1807,7 @@ impl TorrentJob {
         let mut rates = self.rates.lock();
         rates.update(Instant::now(), &peers);
         Some(TorrentDetails {
+            known: engine.progress(&hash).map_or(0, |p| p.peers_known),
             pieces: engine.pieces(&hash, PIECE_RUNS),
             peers: peers
                 .into_iter()
@@ -1626,29 +1858,58 @@ impl TorrentJob {
     async fn run(&self, core: &Core, item: &DownloadItem) -> Result<Option<(PathBuf, u64)>> {
         let engine = core.torrent_engine().await?;
         let spec = item.request.clone().unwrap_or_default();
-        let existing = self.hash.lock().clone();
+        // Up to 1.4.1, torrents added at the same moment could all be noted as the first one of
+        // them (#434): the source says which torrent this is.
+        let own = torrent_source(item).ok().and_then(|s| s.info_hash());
+        let existing = self
+            .hash
+            .lock()
+            .clone()
+            .filter(|h| own.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(h)));
+        // The files the torrent downloads, as far as this job knows (`None`: not known, as
+        // after a resume). A choice saved since (#314) is applied once the torrent runs.
+        let mut applied: Option<Option<Vec<usize>>> = None;
         let hash = match existing.filter(|h| engine.is_managed(h)) {
             Some(h) => {
                 engine.resume(&h).await?;
                 h
             }
             None => {
-                let source: adm_torrent::TorrentSource =
-                    match spec.get("source").filter(|s| !s.is_null()) {
-                        Some(s) => serde_json::from_value(s.clone())
-                            .context("unreadable torrent source")?,
-                        // A link to a .torrent file added as a download had no torrent of its
-                        // own (#20): the torrent engine reads it from the link.
-                        None if super::capture::is_torrent_link(&item.url) => {
-                            adm_torrent::TorrentSource::Url(item.url.trim().to_string())
-                        }
-                        None => anyhow::bail!("missing torrent source"),
-                    };
-                let only: Option<Vec<usize>> = spec
-                    .get("onlyFiles")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok());
+                let source = torrent_source(item)?;
+                let only = only_files(&spec);
                 tokio::fs::create_dir_all(&item.save_dir).await?;
+                let meta = tokio::select! {
+                    r = engine.layout(&source) => r?,
+                    _ = self.stop.cancelled() => return Ok(None),
+                };
+                // In the session already though this row didn't know it: it is paused, with the
+                // files it was added with (#427). With no other row using it, it is this one's.
+                let left = engine.is_managed(&meta.info_hash)
+                    && !core.torrent_in_use(&meta.info_hash, &item.id);
+                if left {
+                    let _ = engine.remove(&meta.info_hash, false).await;
+                }
+                applied = Some(only.clone());
+                let mut made = placeholder_files(item);
+                if let Some(only) = &only {
+                    made.extend(adm_torrent::unpicked_new_files(
+                        &item.save_dir,
+                        &meta,
+                        only,
+                    ));
+                    made.sort_unstable();
+                    made.dedup();
+                }
+                core.with_item(&item.id, |i| {
+                    if let Some(obj) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                        if !made.is_empty() {
+                            obj.insert("placeholders".into(), serde_json::json!(made));
+                        }
+                        if matches!(source, adm_torrent::TorrentSource::Url(_)) {
+                            obj.insert("layout".into(), serde_json::json!(meta));
+                        }
+                    }
+                });
                 let h = tokio::select! {
                     r = engine.add(&source, &item.save_dir, only, false) => r?,
                     _ = self.stop.cancelled() => return Ok(None),
@@ -1663,12 +1924,44 @@ impl TorrentJob {
         };
         *self.hash.lock() = Some(hash.clone());
         let started = Instant::now();
+        let mut stall = adm_torrent::StallWatch::new(started);
+        let mut files_checked = started;
         loop {
             if let Some(p) = engine.progress(&hash) {
+                if matches!(
+                    p.state,
+                    adm_torrent::TorrentState::Downloading | adm_torrent::TorrentState::Seeding
+                ) && files_checked.elapsed() >= Duration::from_secs(2)
+                {
+                    files_checked = Instant::now();
+                    let wanted = core
+                        .item(&item.id)
+                        .and_then(|i| i.request.as_ref().and_then(only_files));
+                    if applied.as_ref() != Some(&wanted) {
+                        let files = match &wanted {
+                            Some(f) => f.clone(),
+                            None => engine
+                                .meta(&hash)
+                                .map(|m| m.files.iter().map(|f| f.index).collect())
+                                .unwrap_or_default(),
+                        };
+                        if files.is_empty() {
+                            applied = Some(wanted);
+                        } else {
+                            match engine.set_only_files(&hash, &files).await {
+                                Ok(()) => applied = Some(wanted),
+                                Err(e) => tracing::debug!(id = %item.id, "torrent files: {e:#}"),
+                            }
+                        }
+                    }
+                }
                 // The torrent's name is the sender's: as the item's file name it must be one
                 // name, not a path (GHSA-p4jr-mgjh-7vfr).
                 if let Some(name) = p.name.as_deref().map(super::sanitize_name)
-                    && (item.file_name.starts_with("magnet") || item.file_name.is_empty())
+                    && (item.file_name.starts_with("magnet")
+                        || item.file_name.is_empty()
+                        // Added from outside by a link to a .torrent, named after that file.
+                        || (item.url.starts_with("http") && item.file_name.ends_with(".torrent")))
                 {
                     core.with_item(&item.id, |i| i.file_name = name.clone());
                 }
@@ -1682,8 +1975,19 @@ impl TorrentJob {
                     // Personal use: stop seeding once complete. The torrent leaves the session
                     // (its files stay): only pausing it kept the files open, and the session
                     // loaded it again at the next start and brought deleted files back (#82).
+                    let meta = engine.meta(&hash);
                     if engine.remove(&hash, false).await.is_err() {
                         let _ = engine.pause(&hash).await;
+                    } else if let (Some(meta), Some(now)) = (meta, core.item(&item.id))
+                        && !core.torrent_in_use(&hash, &item.id)
+                    {
+                        // Files nobody asked for: empty, or with a bit of a neighbour's data (#427).
+                        let picked = now.request.as_ref().and_then(only_files);
+                        let mut made = placeholder_files(&now);
+                        made.retain(|f| picked.as_ref().is_some_and(|p| !p.contains(f)));
+                        if !made.is_empty() {
+                            adm_torrent::delete_files(&item.save_dir, &meta, &made);
+                        }
                     }
                     *self.hash.lock() = None;
                     return Ok(Some((path, p.total)));
@@ -1691,8 +1995,17 @@ impl TorrentJob {
                 if p.state == adm_torrent::TorrentState::Error {
                     return Err(anyhow!(p.error.unwrap_or_else(|| "torrent error".into())));
                 }
+                if stall.check(Instant::now(), &p) {
+                    tracing::info!(id = %item.id, "torrent stalled; connecting to its peers again");
+                    if let Err(e) = engine.restart(&hash).await {
+                        tracing::warn!(id = %item.id, "could not restart a stalled torrent: {e:#}");
+                    }
+                }
                 *self.last.lock() = Some(p);
-            } else if started.elapsed() > Duration::from_secs(5) && !engine.is_managed(&hash) {
+            } else if started.elapsed() > Duration::from_secs(5)
+                && !self.stop.is_cancelled()
+                && !engine.is_managed(&hash)
+            {
                 return Err(anyhow!("the torrent was removed"));
             }
             tokio::select! {
@@ -1983,6 +2296,31 @@ impl Core {
         Ok(serde_json::to_value(outcome)?)
     }
 
+    /// Looks for a newer yt-dlp after a video failed; `true` when one was installed. At most once
+    /// an hour: the daily check gets the rest, and a site that refuses everybody would ask for
+    /// every video. Not when the user keeps yt-dlp as it is (Settings › Video).
+    async fn newer_ytdlp(&self) -> bool {
+        const PAUSE: Duration = Duration::from_secs(60 * 60);
+        if !self.settings().video.auto_update {
+            return false;
+        }
+        {
+            let mut last = self.0.ytdlp_checked.lock();
+            if last.is_some_and(|t| t.elapsed() < PAUSE) {
+                return false;
+            }
+            *last = Some(Instant::now());
+        }
+        match self.0.video.update_ytdlp().await {
+            Ok(adm_video::UpdateOutcome::Updated { .. }) => true,
+            Ok(_) => false,
+            Err(e) => {
+                tracing::warn!("looking for a newer yt-dlp: {e}");
+                false
+            }
+        }
+    }
+
     /// Point the engine's HLS/DASH remuxer at the ffmpeg the video service resolved.
     pub async fn sync_ffmpeg_path(&self) {
         let status = self.0.video.tool_status().await;
@@ -2003,6 +2341,52 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_video_window_chooses_subtitle_files_for_one_video() {
+        // #108: Settings save none; the video window saves them, as SRT or as the site gives them.
+        let settings = Settings::default();
+        let item = DownloadItem::default();
+        let o = output_options(&serde_json::json!({}), &item, &settings);
+        assert!(!o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Srt);
+        let spec =
+            serde_json::json!({"options": {"writeSubtitles": true, "subtitleFormat": "original"}});
+        let o = output_options(&spec, &item, &settings);
+        assert!(o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Original);
+    }
+
+    #[test]
+    fn only_errors_a_newer_ytdlp_fixes_ask_for_one() {
+        for yes in [
+            "yt-dlp failed (exit code 1): unable to download video data: HTTP Error 403: Forbidden",
+            "yt-dlp failed (exit code 1): [youtube] x: Unable to extract; please report this issue \
+             on https://github.com/yt-dlp/yt-dlp/issues . Confirm you are on the latest version",
+        ] {
+            assert!(outdated_ytdlp(yes), "{yes}");
+        }
+        for no in [
+            "yt-dlp failed (exit code 1): [youtube] x: Video unavailable",
+            "yt-dlp failed (exit code 1): HTTP Error 404: Not Found",
+            "server answered HTTP error 403",
+            "Not enough free disk space to put the video together",
+        ] {
+            assert!(!outdated_ytdlp(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn auto_generated_subtitles_follow_the_setting_and_the_window() {
+        // #257: YouTube's automatic captions were never asked for.
+        let item = DownloadItem::default();
+        let mut settings = Settings::default();
+        assert!(!output_options(&serde_json::json!({}), &item, &settings).auto_subtitles);
+        settings.video.auto_subtitles = true;
+        assert!(output_options(&serde_json::json!({}), &item, &settings).auto_subtitles);
+        let spec = serde_json::json!({"options": {"autoSubtitles": false}});
+        assert!(!output_options(&spec, &item, &settings).auto_subtitles);
+    }
 
     #[test]
     fn the_probe_cache_stays_small() {
@@ -2121,6 +2505,106 @@ mod tests {
         );
         s.proxy.mode = ProxyMode::None;
         assert_eq!(proxy_config(&s), ProxyConfig::None);
+    }
+
+    /// #381: the updater gets the proxy set in Settings › Proxy, except for bypassed hosts.
+    #[test]
+    fn updater_proxy_follows_settings() {
+        let url = Url::parse("https://github.com/x/latest.json").unwrap();
+        let mut s = Settings::default();
+        assert_eq!(explicit_proxy_url(&s, &url), None);
+        s.proxy.mode = ProxyMode::Http;
+        s.proxy.address = "proxy.example:3128".into();
+        s.proxy.username = "user".into();
+        s.proxy.password = "p w".into();
+        assert_eq!(
+            explicit_proxy_url(&s, &url).as_deref(),
+            Some("http://user:p%20w@proxy.example:3128/")
+        );
+        s.proxy.mode = ProxyMode::Socks5;
+        assert_eq!(
+            explicit_proxy_url(&s, &url).as_deref(),
+            Some("socks5h://user:p%20w@proxy.example:3128")
+        );
+        s.proxy.bypass = vec!["github.com".into()];
+        assert_eq!(explicit_proxy_url(&s, &url), None);
+        s.proxy.bypass.clear();
+        s.proxy.mode = ProxyMode::System;
+        assert_eq!(explicit_proxy_url(&s, &url), None);
+    }
+
+    /// #363: the torrent session uses a SOCKS5 proxy only when asked, as `socks5://`.
+    #[test]
+    fn torrent_proxy_only_socks5_and_only_when_asked() {
+        let mut s = Settings::default();
+        s.proxy.mode = ProxyMode::Socks5;
+        s.proxy.address = "proxy.example:1080".into();
+        assert_eq!(torrent_proxy_url(&s), None);
+        s.proxy.torrents = true;
+        assert_eq!(
+            torrent_proxy_url(&s).as_deref(),
+            Some("socks5://proxy.example:1080")
+        );
+        s.proxy.username = "user".into();
+        s.proxy.password = "secret".into();
+        assert_eq!(
+            torrent_proxy_url(&s).as_deref(),
+            Some("socks5://user:secret@proxy.example:1080")
+        );
+        // No port: nothing librqbit could connect to.
+        s.proxy.address = "proxy.example".into();
+        assert_eq!(torrent_proxy_url(&s), None);
+        // HTTP proxies don't carry BitTorrent.
+        s.proxy.mode = ProxyMode::Http;
+        s.proxy.address = "proxy.example:3128".into();
+        assert_eq!(torrent_proxy_url(&s), None);
+    }
+
+    /// #262: yt-dlp gets the proxy's user name and password inside its URL, and a host on the
+    /// bypass list connects directly (downloads and videos alike).
+    #[test]
+    fn proxy_login_and_bypass() {
+        let mut s = Settings::default();
+        s.proxy.mode = ProxyMode::Socks5;
+        s.proxy.address = "proxy.example:1080".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("socks5h://proxy.example:1080")
+        );
+        s.proxy.username = "user".into();
+        s.proxy.password = "p@ss word".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("socks5h://user:p%40ss%20word@proxy.example:1080")
+        );
+        s.proxy.mode = ProxyMode::Http;
+        s.proxy.address = "http://proxy.example:3128".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("http://user:p%40ss%20word@proxy.example:3128/")
+        );
+
+        s.proxy.bypass = vec!["*.lan".into(), "x.com".into()];
+        assert_eq!(video_options(&s).proxy_bypass, s.proxy.bypass);
+        let url = |u: &str| Url::parse(u).unwrap();
+        assert_eq!(
+            proxy_for(&s, &url("http://nas.lan/a.zip")),
+            ProxyConfig::None
+        );
+        assert_eq!(
+            proxy_for(&s, &url("https://video.x.com/v.mp4")),
+            ProxyConfig::None
+        );
+        assert!(matches!(
+            proxy_for(&s, &url("https://example.com/a.zip")),
+            ProxyConfig::Http { .. }
+        ));
+        // The system proxy keeps its own exceptions.
+        s.proxy.mode = ProxyMode::System;
+        assert_eq!(
+            proxy_for(&s, &url("http://nas.lan/a.zip")),
+            ProxyConfig::System
+        );
     }
 
     #[test]

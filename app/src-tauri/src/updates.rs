@@ -39,10 +39,56 @@ fn can_self_update() -> bool {
     }
 }
 
+/// Translated by the update banner (`UpdateBanner.tsx`).
+const READ_ONLY: &str = "ADM runs from a place where it can't be replaced. Move it to the Applications folder, open it from there and update again.";
+
+/// The same for a ADM that already is in Applications: macOS still runs it from a read-only
+/// copy while it carries the mark of a downloaded file (#450).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const QUARANTINED: &str = "macOS runs ADM from a read-only copy, although it is in the Applications folder. Quit ADM, run this in Terminal, then open ADM and update again: xattr -dr com.apple.quarantine /Applications/ADM.app";
+
+/// What to say when ADM can't replace itself on a Mac.
+fn read_only() -> &'static str {
+    if cfg!(target_os = "macos") && std::path::Path::new("/Applications/ADM.app").exists() {
+        QUARANTINED
+    } else {
+        READ_ONLY
+    }
+}
+
+/// Why an update couldn't be put in place: "Read-only file system" (ADM opened from the disk
+/// image or from Downloads) gets words that help.
+#[cfg_attr(windows, allow(dead_code))]
+fn install_error(e: &str) -> String {
+    if e.contains("os error 30") || e.contains("Read-only file system") {
+        return read_only().into();
+    }
+    format!("Install failed: {e}")
+}
+
+/// Where the updater looks for `latest.json` (tauri.conf.json); its host decides whether the
+/// bypass list applies.
+const UPDATE_ENDPOINT: &str =
+    "https://github.com/malikali4129/ADM/releases/latest/download/latest.json";
+
+/// The updater, through the proxy set in Settings › Proxy (#381). Without one it keeps its
+/// own behaviour: the system proxy.
+fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
+    let mut builder = app.updater_builder();
+    if let Some(core) = app.try_state::<Core>()
+        && let Some(proxy) = core.proxy_url_for(UPDATE_ENDPOINT)
+    {
+        match url::Url::parse(&proxy) {
+            Ok(url) => builder = builder.proxy(url),
+            Err(e) => tracing::warn!("update check: proxy ignored: {e}"),
+        }
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = updater.check().await.map_err(|e| {
+    let update = updater(&app)?.check().await.map_err(|e| {
         tracing::info!("update check failed: {e}");
         e.to_string()
     })?;
@@ -59,9 +105,12 @@ pub async fn install_update(app: AppHandle) -> CmdResult<()> {
     if !can_self_update() {
         return Err("This installation is updated by your package manager or by hand.".into());
     }
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
+    // macOS runs an app opened right from Downloads from a read-only copy (App Translocation):
+    // nothing can be replaced there, so don't download the update first.
+    if std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains("/AppTranslocation/")) {
+        return Err(read_only().into());
+    }
+    let update = updater(&app)?
         .check()
         .await
         .map_err(|e| e.to_string())?
@@ -96,16 +145,65 @@ async fn install_and_restart(
         if let Err(e) = update.install(bytes) {
             tracing::error!("installing the update failed: {e}");
         }
-        app.restart();
+        restart_with_window(app);
     }
     #[cfg(not(windows))]
     {
         tracing::info!("installing update {}", update.version);
         update
             .install(bytes)
-            .map_err(|e| format!("Install failed: {e}"))?;
+            .map_err(|e| install_error(&e.to_string()))?;
+        #[cfg(target_os = "macos")]
+        clear_quarantine().await;
         shutdown_for_restart(app).await;
+        restart_with_window(app);
+    }
+}
+
+/// macOS: an update installed over an app that was downloaded by a browser could come out
+/// quarantined, and Gatekeeper then refused to open it (#406). The user already allowed ADM
+/// and the updater has checked the update's signature, so its own bundle is let go, as other
+/// Mac updaters do.
+#[cfg(target_os = "macos")]
+async fn clear_quarantine() {
+    let Some(bundle) = std::env::current_exe().ok().and_then(|exe| {
+        exe.ancestors()
+            .find(|p| p.extension().is_some_and(|e| e == "app"))
+            .map(std::path::Path::to_path_buf)
+    }) else {
+        return;
+    };
+    let done = tokio::process::Command::new("/usr/bin/xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&bundle)
+        .output()
+        .await;
+    match done {
+        Ok(o) if o.status.success() => tracing::info!("the update can open right away"),
+        Ok(o) => tracing::info!("xattr: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => tracing::warn!("xattr: {e}"),
+    }
+}
+
+/// Starts the new version with its window open. The update was installed from the window, but a
+/// restart passes on this run's arguments, and a ADM that started at login has `--background`:
+/// on a Mac the new version then came up with only its Dock icon. Done on the main thread, as
+/// Tauri's own restart does (its tray icons must be dropped there).
+fn restart_with_window(app: &AppHandle) -> ! {
+    let mut env = app.env();
+    env.args_os
+        .retain(|a| a != "--background" && a != "--minimized");
+    let handle = app.clone();
+    let on_main = app.run_on_main_thread(move || {
+        handle.cleanup_before_exit();
+        tauri::process::restart(&env);
+    });
+    if on_main.is_err() {
+        // No event loop to run it: Tauri's own restart, with the arguments as they are.
         app.restart();
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
     }
 }
 

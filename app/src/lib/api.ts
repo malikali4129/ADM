@@ -10,11 +10,13 @@ import type {
   Category,
   CoreEvent,
   DownloadItem,
+  ExtractOutcome,
   GrabberConfig,
   GrabberProject,
   ItemDetails,
   Queue,
   Settings,
+  Statistics,
   SniffedStream,
   StartMode,
   VideoCapture,
@@ -74,6 +76,8 @@ export interface CaptureDecision {
   password?: string;
   rememberDir?: boolean;
   conflict?: "rename" | "overwrite";
+  /** "Open when finished", only when the user changed it (#391). */
+  openWhenFinished?: boolean;
 }
 
 export interface ItemPatch {
@@ -104,10 +108,16 @@ export interface VideoDecision {
   mode: StartMode;
   /** Playlists: one video after another (the "One at a time" queue). */
   oneAtATime?: boolean;
+  /** Playlists: in a folder named after the playlist (#375); unset = as Settings › Video says. */
+  playlistFolder?: boolean;
   /** A single video: only this part of it. */
   section?: VideoSection;
   /** A single video: the name typed in the window (the format adds the extension). */
   fileName?: string;
+  /** When a file of that name is already in the folder: keep both (default) or replace it. */
+  conflict?: "rename" | "overwrite";
+  /** A single video: "Open when finished", only when the user changed it (#391). */
+  openWhenFinished?: boolean;
 }
 
 export interface VideoEntry {
@@ -195,6 +205,8 @@ export const api = {
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
+  /** The size of one link in the batch window; null when its server doesn't tell. */
+  batchLinkSize: (id: string, url: string) => invoke<number | null>("batch_link_size", { id, url }),
   confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode; names?: Record<string, string> }) =>
     invoke<number>("confirm_batch", { decision }),
   cancelBatch: (id: string) => invoke<void>("cancel_batch", { id }),
@@ -203,12 +215,19 @@ export const api = {
   openVideoUrl: (url: string) => invoke<VideoCapture>("open_video_url", { url }),
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
+  /** A video's subtitles on their own, as a small download (#435). */
+  addSubtitles: (args: { url: string; fileName: string; referer?: string; saveDir?: string }) => invoke<number>("add_subtitles", { args }),
+  /** Whether the video window's file is already in its folder (no folder: the category's). */
+  videoFileExists: (saveDir: string | undefined, fileName: string, audio: boolean) =>
+    invoke<boolean>("video_file_exists", { saveDir: saveDir || null, fileName, audio }),
   cancelVideo: (id: string) => invoke<void>("cancel_video", { id }),
   addStream: (stream: SniffedStream, pageUrl?: string, title?: string) =>
     invoke<DownloadItem>("add_stream", { args: { stream, pageUrl, title } }),
 
   inspectTorrent: (source: TorrentSource) => invoke<TorrentMeta>("inspect_torrent", { source }),
   readTorrentFile: (path: string) => invoke<TorrentSource>("read_torrent_file", { path }),
+  torrentFiles: (id: string) => invoke<{ meta: TorrentMeta; selected: number[] }>("torrent_files", { id }),
+  setTorrentFiles: (id: string, files: number[]) => invoke<void>("set_torrent_files", { id, files }),
   hfContext: () => invoke<HfContext>("hf_context"),
   /** Rejects with a code: `hf:notFound`, `hf:needsToken`, `hf:badToken`, `hf:gated`, `hf:rateLimited`, `hf:server`, `hf:network`. */
   hfRepo: (input: string) => invoke<HfRepo>("hf_repo", { input }),
@@ -228,6 +247,7 @@ export const api = {
   mediaClear: () => invoke<MediaJob[]>("media_clear"),
   /** Opens (or brings forward) the Tools window for a tab, files and a size. */
   openTools: (request: ToolsRequest) => invoke<void>("open_tools", { request }),
+  openSend: (paths: string[]) => invoke<void>("open_send", { paths }),
   openFile: (path: string) => invoke<void>("open_file", { path }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   addTorrent: (args: {
@@ -249,12 +269,20 @@ export const api = {
   restoreItems: (ids: string[]) => invoke<void>("restore_items", { ids }),
   emptyTrash: () => invoke<void>("empty_trash"),
   removeCompleted: () => invoke<void>("remove_completed"),
+  /** Keep downloads in the list when Remove completed clears the others (#217). */
+  setPinned: (ids: string[], pinned: boolean) => invoke<void>("set_pinned", { ids, pinned }),
+  /** Finished downloads whose file is gone from its folder (#225). */
+  missingFiles: () => invoke<string[]>("missing_files"),
+  statistics: () => invoke<Statistics>("statistics"),
+  clearStatistics: () => invoke<void>("clear_statistics"),
   redownload: (id: string) => invoke<void>("redownload", { id }),
   updateItem: (id: string, patch: ItemPatch) => invoke<DownloadItem>("update_item", { id, patch }),
   itemDetails: (id: string) => invoke<ItemDetails | null>("item_details", { id }),
   openItem: (id: string) => invoke<void>("open_item", { id }),
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
   startFileDrag: (id: string) => invoke<void>("start_file_drag", { id }),
+  /** Same, for the finished files among `ids` (dragging out of the main list). */
+  startFilesDrag: (ids: string[]) => invoke<void>("start_files_drag", { ids }),
   /** Shows a file selected in its folder. */
   openPath: (path: string) => invoke<void>("open_path", { path }),
   /** A newer ADM release, or null when up to date. */
@@ -268,8 +296,11 @@ export const api = {
   /** ADM's Chrome Web Store page in that browser (the default browser if it can't start). */
   openExtensionStore: (browser: string) => invoke<void>("open_extension_store", { browser }),
   /** Linux: a sound through the system's player (see NATIVE_SOUNDS). */
-  /** Extract a finished ZIP into a folder beside it and open that folder (#56). */
-  extractItem: (id: string) => invoke<void>("extract_item", { id }),
+  /** Extract a finished archive (ZIP, 7z, RAR, tar…) into a folder beside it, which opens unless
+   * `open` is false (#56, #339). `password` is tried instead of the saved ones and kept when
+   * `remember` is set and it fits. */
+  extractItem: (id: string, opts: { password?: string; remember?: boolean; open?: boolean } = {}) =>
+    invoke<ExtractOutcome>("extract_item", { id, password: opts.password ?? null, remember: opts.remember ?? false, open: opts.open ?? true }),
   playSound: (kind: string, completeSound?: string) => invoke<void>("play_sound", { kind, completeSound: completeSound ?? null }),
   /** The bytes of a sound file chosen in Settings › Sounds (#67). */
   readSoundFile: (path: string) => invoke<ArrayBuffer>("read_sound_file", { path }),
@@ -311,6 +342,8 @@ export const api = {
   openDetails: (id: string) => invoke<void>("open_details", { id }),
   openWindow: (kind: string, id?: string) => invoke<void>("open_window", { kind, id }),
   toggleMini: () => invoke<boolean>("toggle_mini"),
+  /** Closes the calling window for good (hidden first on macOS, #233). */
+  disposeWindow: () => invoke<void>("dispose_window"),
   toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),
@@ -319,6 +352,7 @@ export const api = {
   nativeMaterial: () => invoke<boolean>("native_material"),
   setUiLanguage: (language: string) => invoke<void>("set_ui_language", { language }),
   removeDeletedFiles: () => invoke<number>("remove_deleted_files"),
+  removeOldFinished: () => invoke<number>("remove_old_finished"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   quit: () => invoke<void>("quit_app"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
@@ -379,6 +413,8 @@ export interface IntegrationStatus {
 export interface VideoChoice {
   id: string;
   kind: "video" | "audio";
+  /** The sound's language, when another than the original was picked. */
+  audioLang?: string;
   /** e.g. "2160p60 · HDR · AV1" */
   label: string;
   /** e.g. "MP4 · ~743 MB" */
@@ -401,6 +437,7 @@ export interface VideoChoice {
 }
 
 export interface SubtitleTrack {
+  lang?: string;
   name?: string | null;
   auto: boolean;
   [k: string]: unknown;
@@ -410,6 +447,8 @@ export interface VideoInfo {
   kind: "video";
   id: string;
   title: string;
+  /** The languages of the sound when there are several, the original first (#476). */
+  audioLanguages?: string[];
   uploader?: string | null;
   channel?: string | null;
   duration?: number | null;
@@ -421,7 +460,8 @@ export interface VideoInfo {
   isLive: boolean;
   liveStatus?: string | null;
   chapters: VideoChapter[];
-  subtitles: Record<string, SubtitleTrack | SubtitleTrack[] | unknown>;
+  /** Manual tracks first, then automatic captions (`auto: true`). */
+  subtitles: SubtitleTrack[] | Record<string, unknown>;
   formats: unknown[];
   choices: VideoChoice[];
   hasDrm: boolean;
@@ -457,6 +497,7 @@ export interface VideoOutputOptions {
   subLangs?: string[];
   autoSubtitles?: boolean;
   writeSubtitles?: boolean;
+  subtitleFormat?: "srt" | "original";
   embedThumbnail?: boolean;
   writeThumbnail?: boolean;
   embedMetadata?: boolean;

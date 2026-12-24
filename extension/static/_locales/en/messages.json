@@ -1,0 +1,399 @@
+{
+  "extensionName": {
+    "message": "ADM Download Manager"
+  },
+  "extensionDescription": {
+    "message": "Hand downloads, videos and links to the ADM download manager."
+  },
+  "extensionOptions": {
+    "message": "ADM — Extension options"
+  },
+  "downloadManager": {
+    "message": "Download manager"
+  },
+  "connected": {
+    "message": "Connected"
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "notConnected": {
+    "message": "Not connected"
+  },
+  "integrationMissing": {
+    "message": "Browser integration isn’t installed"
+  },
+  "admUnreachable": {
+    "message": "ADM isn’t reachable"
+  },
+  "repairHint": {
+    "message": "Fix: open ADM › Settings › Browser integration and click Repair."
+  },
+  "startOrRepairHint": {
+    "message": "Start ADM, or open ADM › Settings › Browser integration › Repair. Downloads stay in the browser meanwhile."
+  },
+  "details": {
+    "message": "Details: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startADM": {
+    "message": "Start ADM"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "captureDownloads": {
+    "message": "Capture downloads"
+  },
+  "disabledInSettings": {
+    "message": "Disabled in settings"
+  },
+  "capturePaused": {
+    "message": "Paused — the browser downloads files itself"
+  },
+  "matchingOpenInADM": {
+    "message": "Matching files open in ADM"
+  },
+  "pauseCapture": {
+    "message": "Pause capture"
+  },
+  "mediaOnPage": {
+    "message": "Media on this page"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "noMedia": {
+    "message": "No media detected yet"
+  },
+  "playMediaHint": {
+    "message": "Play a video or audio on the page and it will show up here."
+  },
+  "allLinks": {
+    "message": "All links"
+  },
+  "allImages": {
+    "message": "All images"
+  },
+  "allVideos": {
+    "message": "All videos"
+  },
+  "openADM": {
+    "message": "Open ADM"
+  },
+  "options": {
+    "message": "Options"
+  },
+  "sentToADM": {
+    "message": "Sent to ADM"
+  },
+  "sentOne": {
+    "message": "Sent 1 item to ADM"
+  },
+  "sentMany": {
+    "message": "Sent $value1$ items to ADM",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "Nothing found on this page"
+  },
+  "somethingWentWrong": {
+    "message": "Something went wrong"
+  },
+  "extensionRestarting": {
+    "message": "ADM extension is restarting — try again"
+  },
+  "browserIntegration": {
+    "message": "ADM browser integration"
+  },
+  "settingsFollowApp": {
+    "message": "Settings follow the ADM app."
+  },
+  "syncFromADM": {
+    "message": "Sync from ADM"
+  },
+  "captureHint": {
+    "message": "Hand matching browser downloads to ADM."
+  },
+  "showVideoButton": {
+    "message": "Show “Download” button on videos"
+  },
+  "showVideoButtonHint": {
+    "message": "A floating button appears when you hover a video."
+  },
+  "smallButton": {
+    "message": "Small button"
+  },
+  "smallButtonHint": {
+    "message": "Just a round ADM icon, to cover less of the video."
+  },
+  "movableButton": {
+    "message": "Let me move the video button"
+  },
+  "movableButtonHint": {
+    "message": "Drag the button to where it doesn't cover the player's own controls. ADM remembers the place for each site."
+  },
+  "savedPositions": {
+    "message": "Saved button places"
+  },
+  "savedPositionsHint": {
+    "message": "Sites where you moved the video button."
+  },
+  "removeSelected": {
+    "message": "Remove selected"
+  },
+  "dragToMove": {
+    "message": "Drag to move"
+  },
+  "bypassKey": {
+    "message": "Bypass key"
+  },
+  "bypassKeyHint": {
+    "message": "Hold this key while clicking a link to let the browser download it."
+  },
+  "holdToCapture": {
+    "message": "Capture only with the key"
+  },
+  "holdToCaptureHint": {
+    "message": "The browser downloads as usual; hold the key while clicking a link to send it to ADM. Needs a key other than None chosen above."
+  },
+  "none": {
+    "message": "None"
+  },
+  "captureFileTypes": {
+    "message": "File types to capture"
+  },
+  "captureFileTypesHint": {
+    "message": "Extensions separated by spaces. Wildcards allowed (e.g. $value1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "MIME types to capture"
+  },
+  "captureMimeTypesHint": {
+    "message": "One per line. Entries ending in $value1$, $value2$ or $value3$ are prefixes.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "Minimum size (KB)"
+  },
+  "minSizeHint": {
+    "message": "Smaller downloads (when the size is known) stay in the browser. 0 = no limit."
+  },
+  "excludeSites": {
+    "message": "Never capture on these sites"
+  },
+  "excludeSitesHint": {
+    "message": "One per line: $value1$, $value2$ or $value3$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "Sites resolved by ADM (quality picker)"
+  },
+  "videoSitesHint": {
+    "message": "On these sites the video button asks the app for available formats."
+  },
+  "resetDefaults": {
+    "message": "Reset to defaults"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "localOverridesApp": {
+    "message": "Settings follow the ADM app$value1$. Saving here overrides them locally.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "Using local settings. “Sync from ADM” goes back to the app’s settings."
+  },
+  "saved": {
+    "message": "Saved."
+  },
+  "couldNotSave": {
+    "message": "Could not save."
+  },
+  "defaultsRestored": {
+    "message": "Defaults restored — click Save to keep them."
+  },
+  "askingADM": {
+    "message": "Asking ADM…"
+  },
+  "settingsSynced": {
+    "message": "Settings synced from ADM."
+  },
+  "syncFailed": {
+    "message": "Couldn’t reach ADM: $value1$. Is the app running?",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "no answer"
+  },
+  "downloadWithADM": {
+    "message": "Download with ADM"
+  },
+  "downloadSelectionWithADM": {
+    "message": "Download selection links with ADM"
+  },
+  "downloadAllLinksWithADM": {
+    "message": "Download all links with ADM"
+  },
+  "downloadAllImagesWithADM": {
+    "message": "Download all images with ADM"
+  },
+  "downloadAllVideosWithADM": {
+    "message": "Download all videos with ADM"
+  },
+  "downloadThisVideo": {
+    "message": "Download this video with ADM"
+  },
+  "hideADMForVideo": {
+    "message": "Hide ADM for this video"
+  },
+  "hideADMUntilReload": {
+    "message": "Hide ADM for this video until the page is reloaded"
+  },
+  "findingQualities": {
+    "message": "Finding qualities…"
+  },
+  "bestQuality": {
+    "message": "Best quality"
+  },
+  "downloadBeforeList": {
+    "message": "Download now, without waiting for the list"
+  },
+  "detected": {
+    "message": "Detected"
+  },
+  "overlayRestarting": {
+    "message": "ADM extension is restarting — try again in a moment."
+  },
+  "thisVideo": {
+    "message": "This video"
+  },
+  "video": {
+    "message": "Video"
+  },
+  "audioOnly": {
+    "message": "Audio only"
+  },
+  "audio": {
+    "message": "Audio"
+  },
+  "stream": {
+    "message": "Stream"
+  },
+  "otherStreams": {
+    "message": "Other streams on this page"
+  },
+  "streamsOnPage": {
+    "message": "Streams on this page"
+  },
+  "noStreams": {
+    "message": "No downloadable stream found yet — start playback and try again."
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "admUnavailable": {
+    "message": "ADM unavailable"
+  },
+  "failed": {
+    "message": "Failed"
+  },
+  "couldNotReachADM": {
+    "message": "Could not reach ADM"
+  },
+  "badgeUnreachable": {
+    "message": "not reachable"
+  },
+  "badgeMissing": {
+    "message": "browser integration not installed"
+  },
+  "downloadKept": {
+    "message": "download kept in browser ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "Browser integration is not installed — open ADM › Settings › Browser integration."
+  },
+  "videoADMNotRunning": {
+    "message": "ADM isn't running — showing streams found on this page."
+  },
+  "videoProbeTimeout": {
+    "message": "ADM took too long to read this page — showing streams found on this page."
+  },
+  "videoCookiesFailed": {
+    "message": "ADM couldn't read your browser's cookies (Settings › Video & streams › Cookies from browser) — showing streams found on this page."
+  },
+  "videoLoginRequired": {
+    "message": "This video needs you to be signed in: sign in to the site in this browser and try again."
+  },
+  "videoFormatsFailed": {
+    "message": "ADM couldn't get this video's formats — showing streams found on this page (some may be video or audio only)."
+  },
+  "videoSiteExcluded": {
+    "message": "ADM is off on this site (Never capture on these sites)."
+  },
+  "videoNoFormats": {
+    "message": "ADM found no downloadable formats on this page."
+  },
+  "videoDeclined": {
+    "message": "ADM declined the video"
+  },
+  "mediaGone": {
+    "message": "media item is gone (page navigated?)"
+  },
+  "clearMedia": {
+    "message": "Clear"
+  },
+  "clearMediaHint": {
+    "message": "Clear the list. Media the page plays next shows up again."
+  },
+  "quality": {
+    "message": "Quality"
+  }
+}

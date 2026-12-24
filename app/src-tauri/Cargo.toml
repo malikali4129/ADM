@@ -18,6 +18,7 @@ tauri-build = { version = "2.7", features = [] }
 adm-core = { workspace = true }
 adm-native-host = { path = "../../crates/adm-native-host" }
 adm-torrent = { path = "../../crates/adm-torrent" }
+adm-send = { path = "../../crates/adm-send" }
 tauri = { version = "2.12", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-notification = "2.6"
@@ -49,9 +50,11 @@ dev-profile = ["adm-core/dev-profile", "adm-native-host/dev-profile"]
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Media_Multimedia", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }
+# The folders open in Explorer, where a dragged file was moved to (dragged.rs, #355).
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell"] }

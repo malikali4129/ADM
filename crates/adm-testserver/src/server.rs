@@ -499,6 +499,20 @@ fn blob_route(
     if let Ok(v) = HeaderValue::from_str(&content_type) {
         h.insert(header::CONTENT_TYPE, v);
     }
+    if let Some(v) = opts
+        .content_encoding
+        .as_deref()
+        .and_then(|e| HeaderValue::from_str(e).ok())
+    {
+        h.insert(header::CONTENT_ENCODING, v);
+    }
+    if let Some(v) = opts
+        .content_disposition
+        .as_deref()
+        .and_then(|cd| HeaderValue::from_bytes(cd.as_bytes()).ok())
+    {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
     r
 }
 
@@ -697,12 +711,18 @@ async fn file_route(
     let version = state.version(name);
     let seed = content::versioned_seed(opts.seed, version);
     let size = opts.size;
+    let copy = conn.index % opts.copies;
     let etag = format!(
-        "{}\"{:x}-{}-{}\"",
+        "{}\"{:x}-{}-{}{}\"",
         if opts.weak_etag { "W/" } else { "" },
         opts.seed,
         version,
-        size
+        size,
+        if copy > 0 {
+            format!("-copy{copy}")
+        } else {
+            String::new()
+        }
     );
     let last_modified = http_date(1_700_000_000 + version * 3600);
 
@@ -725,6 +745,7 @@ async fn file_route(
         };
         if if_range_ok {
             match parse_range(h, size) {
+                Ok(Some((from, _))) if opts.ranges_from_zero && from > 0 => {}
                 Ok(r) => range = r,
                 Err(()) => {
                     let mut r = status(StatusCode::RANGE_NOT_SATISFIABLE, "range not satisfiable");
@@ -774,6 +795,13 @@ async fn file_route(
     }
     if opts.etag {
         h2.insert(header::ETAG, HeaderValue::from_str(&etag).expect("ascii"));
+    }
+    if opts.content_md5 {
+        let md5 = format!("{:x}v{version}s{size}==", opts.seed);
+        h2.insert(
+            "x-ms-blob-content-md5",
+            HeaderValue::from_str(&md5).expect("ascii"),
+        );
     }
     if opts.last_modified {
         h2.insert(

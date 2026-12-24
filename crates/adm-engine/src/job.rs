@@ -44,6 +44,8 @@ pub(crate) struct JobMeta {
     pub total: Option<u64>,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
+    /// See [`crate::ProbeInfo::content_encoding`].
+    pub content_encoding: Option<String>,
     pub resumable: bool,
     pub speed: u64,
     pub eta: Option<Duration>,
@@ -106,6 +108,7 @@ impl JobShared {
                 total: None,
                 etag: None,
                 last_modified: None,
+                content_encoding: None,
                 resumable: false,
                 speed: 0,
                 eta: None,
@@ -208,6 +211,7 @@ impl JobShared {
             total_size: m.total,
             etag: m.etag.clone(),
             last_modified: m.last_modified.clone(),
+            content_encoding: m.content_encoding.clone(),
             resumable: m.resumable,
             segments,
             media: None,
@@ -277,6 +281,7 @@ impl JobShared {
         final_state: Option<ResumeState>,
     ) {
         *self.final_state.lock().expect("final state lock") = final_state;
+        crate::parts::release(self.id);
         let state = match &result {
             Ok(_) => DownloadState::Completed,
             Err(EngineError::Paused) => DownloadState::Paused,
@@ -377,6 +382,11 @@ impl DownloadHandle {
     /// Current progress.
     pub fn snapshot(&self) -> ProgressSnapshot {
         self.shared.snapshot()
+    }
+
+    /// The part file the job writes, once it has one.
+    pub fn part_path(&self) -> Option<PathBuf> {
+        self.shared.meta().part_path.clone()
     }
 
     /// Lifecycle state.

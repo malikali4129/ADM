@@ -1,6 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CATALOGS, LANGUAGES, type PluralEntry, resolveLanguage, setLanguage, t, tr } from "./i18n";
+import { CATALOGS, LANGUAGES, type PluralEntry, getLocale, resolveLanguage, setLanguage, t, tr } from "./i18n";
+import { LANGUAGE_PLACES } from "./land";
 
 // The app's own code (no tests, no demo data), as text.
 const SOURCES = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../lib/mock.ts"], {
@@ -28,6 +29,13 @@ const forms = (entry: string | PluralEntry) => (typeof entry === "string" ? [ent
 
 describe("translations", () => {
   const keys = usedKeys();
+
+  it("covers the complete reference catalog in Greek", () => {
+    expect(Object.keys(CATALOGS.el).sort()).toEqual(Object.keys(CATALOGS.de).sort());
+    for (const key of Object.keys(CATALOGS.en)) {
+      expect(Object.keys(CATALOGS.el[key]).sort(), key).toEqual(["one", "other"]);
+    }
+  });
 
   it("finds the texts the code translates", () => {
     expect(keys.size).toBeGreaterThan(300);
@@ -70,22 +78,31 @@ describe("t()", () => {
 
   it("picks the setting, else the system language, else English", () => {
     expect(resolveLanguage("de", ["cs-CZ"])).toBe("de");
-    expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("it");
+    expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("ja");
+    expect(resolveLanguage("ja", ["en-US"])).toBe("ja");
+    expect(resolveLanguage("", ["bn-BD"])).toBe("bn");
+    expect(resolveLanguage("", ["bn-IN"])).toBe("bn");
+    expect(resolveLanguage("", ["el-GR"])).toBe("el");
+    expect(resolveLanguage("", ["hy-AM"])).toBe("hy");
+    expect(resolveLanguage("", ["ko-KR", "hy"])).toBe("hy");
+    expect(resolveLanguage("", ["pl-PL", "en"])).toBe("pl");
+    expect(resolveLanguage("", ["ko-KR", "el-CY"])).toBe("el");
+    expect(resolveLanguage("EL_cy", ["en-US"])).toBe("el");
     expect(resolveLanguage("", ["cs"])).toBe("cs");
     expect(resolveLanguage("", ["vi-VN"])).toBe("vi");
     expect(resolveLanguage("", ["vi"])).toBe("vi");
     expect(resolveLanguage("", ["ru-RU"])).toBe("ru");
     expect(resolveLanguage("", ["pt-BR"])).toBe("pt");
     expect(resolveLanguage("", ["pt-PT"])).toBe("pt");
-    expect(resolveLanguage("", ["ja-JP"])).toBe("en");
+    expect(resolveLanguage("", ["ko-KR"])).toBe("en");
     expect(resolveLanguage("xx", ["cs"])).toBe("en");
-    // Simplified Chinese for a Simplified (or plain) Chinese system, not for Traditional.
+    // Simplified Chinese for a Simplified (or plain) Chinese system, Traditional has its own (zh-TW).
     expect(resolveLanguage("", ["zh-CN"])).toBe("zh");
     expect(resolveLanguage("", ["zh"])).toBe("zh");
     expect(resolveLanguage("", ["zh-Hans-HK"])).toBe("zh");
-    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("en");
-    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("en");
-    expect(resolveLanguage("", ["zh_HK"])).toBe("en");
+    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh_HK"])).toBe("zh-TW");
     expect(resolveLanguage("zh", ["zh-TW"])).toBe("zh");
   });
 
@@ -110,11 +127,37 @@ describe("t()", () => {
     }
   });
 
+  it("uses the Bangla counter with Western digits", () => {
+    setLanguage("bn");
+    expect(getLocale()).toBe("bn-u-nu-latn");
+    expect([0, 1, 2].map((count) => t("{count} files", { count }))).toEqual(["0টি ফাইল", "1টি ফাইল", "2টি ফাইল"]);
+  });
+
+  it("uses Armenian with one noun form after numbers", () => {
+    setLanguage("hy");
+    expect(getLocale()).toBe("hy");
+    expect([0, 1, 2, 5].map((count) => t("{count} files", { count }))).toEqual(["0 նիշք", "1 նիշք", "2 նիշք", "5 նիշք"]);
+  });
+
   it("uses Russian plural forms", () => {
     setLanguage("ru");
     try {
       // one / few / many: 1 файл, 2 файла, 5 файлов
       expect([1, 2, 5].map((count) => t("{count} files", { count }))).toEqual(["1 файл", "2 файла", "5 файлов"]);
+    } finally {
+      setLanguage("en");
+    }
+  });
+
+  it("places every language on the setup guide's globe", () => {
+    for (const { code } of LANGUAGES) expect(LANGUAGE_PLACES[code], code).toBeDefined();
+  });
+
+  it("uses Polish plural forms", () => {
+    setLanguage("pl");
+    try {
+      // one / few / many: 1 plik, 2 pliki, 5 plików, and 22 pliki but 12 plików
+      expect([0, 1, 2, 5, 12, 22].map((count) => t("{count} files", { count }))).toEqual(["0 plików", "1 plik", "2 pliki", "5 plików", "12 plików", "22 pliki"]);
     } finally {
       setLanguage("en");
     }
@@ -127,6 +170,18 @@ describe("t()", () => {
     } finally {
       setLanguage("en");
     }
+  });
+
+  it("uses Greek singular only for one and interpolates the count", () => {
+    setLanguage("el");
+    expect([0, 1, 2, 1.5].map((count) => t("{count} files", { count }))).toEqual([
+      "0 αρχεία", "1 αρχείο", "2 αρχεία", "1.5 αρχεία",
+    ]);
+  });
+
+  it("uses the same Japanese counter for every count", () => {
+    setLanguage("ja");
+    expect([0, 1, 2].map((count) => t("{count} files", { count }))).toEqual(["0 ファイル", "1 ファイル", "2 ファイル"]);
   });
 
   it("tr() puts React nodes into the text", () => {

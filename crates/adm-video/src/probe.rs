@@ -24,8 +24,9 @@ pub struct ToolPaths {
     pub deno: Option<PathBuf>,
 }
 
-/// Arguments shared by every yt-dlp call: ignore user config, tool locations, proxy, browser cookies.
-pub fn global_args(tools: &ToolPaths, opts: &VideoOptions) -> Vec<String> {
+/// Arguments shared by every yt-dlp call for `url`: ignore user config, tool locations, proxy,
+/// browser cookies.
+pub fn global_args(tools: &ToolPaths, opts: &VideoOptions, url: &str) -> Vec<String> {
     let mut a = vec!["--ignore-config".to_string()];
     if let Some(ff) = &tools.ffmpeg {
         // Pass the directory when ffprobe sits next to ffmpeg so yt-dlp finds both.
@@ -42,8 +43,16 @@ pub fn global_args(tools: &ToolPaths, opts: &VideoOptions) -> Vec<String> {
         a.push(format!("deno:{}", deno.to_string_lossy()));
     }
     if let Some(p) = &opts.proxy {
+        let host = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string));
         a.push("--proxy".into());
-        a.push(p.clone());
+        // An empty proxy is yt-dlp's "connect directly" (#262).
+        if host.is_some_and(|h| crate::proxy_bypassed(&h, &opts.proxy_bypass)) {
+            a.push(String::new());
+        } else {
+            a.push(p.clone());
+        }
     }
     if let Some(b) = &opts.cookies_from_browser {
         a.push("--cookies-from-browser".into());
@@ -93,6 +102,22 @@ pub fn context_args(
         a.push(format!("{k}:{v}"));
     }
     a
+}
+
+/// `url` as yt-dlp's extractors know it. bilibili's English pages (`bilibili.com/en/video/…`)
+/// show the same video as `/video/…`, but yt-dlp only reads the latter and falls back to its
+/// generic reader, which finds no formats.
+pub fn extractor_url(url: &str) -> String {
+    if let Ok(mut u) = url::Url::parse(url)
+        && let Some(host) = u.host_str()
+        && (host == "bilibili.com" || host.ends_with(".bilibili.com"))
+        && let Some(rest) = u.path().strip_prefix("/en/")
+    {
+        let path = format!("/{rest}");
+        u.set_path(&path);
+        return u.into();
+    }
+    url.into()
 }
 
 /// Probe-specific arguments (`-J`, flat playlists).
@@ -395,6 +420,21 @@ pub(crate) async fn run_job(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bilibili_english_pages_become_the_video_page() {
+        assert_eq!(
+            extractor_url("https://www.bilibili.com/en/video/BV1k9WX6JEj7/?spm_id_from=x"),
+            "https://www.bilibili.com/video/BV1k9WX6JEj7/?spm_id_from=x"
+        );
+        for same in [
+            "https://www.bilibili.com/video/BV1k9WX6JEj7/",
+            "https://www.bilibili.com/en",
+            "https://example.com/en/video/1",
+        ] {
+            assert_eq!(extractor_url(same), same);
+        }
+    }
+
     use super::*;
 
     #[test]

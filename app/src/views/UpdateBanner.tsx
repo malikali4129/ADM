@@ -3,13 +3,18 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { Icon } from "../design/icons";
 import { api, inTauri, onAppEvent, type UpdateInfo } from "../lib/api";
-import { t } from "../lib/i18n";
+import { t, tk } from "../lib/i18n";
 import { openUrl, REPO_URL } from "../lib/links";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { scheduleUpdateChecks, windowEnv } from "../lib/update-schedule";
 
+const SITE = "https://admdl.site/#download";
 const RELEASES = `${REPO_URL}/releases`;
+
+/** Sent by the app (`updates.rs`) on a Mac that runs ADM from a read-only place. */
+tk("macOS runs ADM from a read-only copy, although it is in the Applications folder. Quit ADM, run this in Terminal, then open ADM and update again: xattr -dr com.apple.quarantine /Applications/ADM.app");
+tk("ADM runs from a place where it can't be replaced. Move it to the Applications folder, open it from there and update again.");
 
 interface UpdateState {
   info: UpdateInfo | null;
@@ -73,7 +78,7 @@ async function install() {
   try {
     await api.installUpdate(); // on success the app restarts and never gets here
   } catch (e) {
-    toast(t("The update couldn't be installed"), { kind: "error", body: String(e) });
+    toast(t("The update couldn't be installed"), { kind: "error", body: t(String(e)) });
     useUpdate.setState({ phase: "idle" });
   } finally {
     off();
@@ -130,7 +135,7 @@ export function UpdateBanner() {
                     {t("Restart & update")}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn--primary btn--sm" onClick={() => void openUrl(RELEASES)}>
+                  <button type="button" className="btn btn--primary btn--sm" onClick={() => void openUrl(SITE)}>
                     {t("Get the update")}
                   </button>
                 ))}

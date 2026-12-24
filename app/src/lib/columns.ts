@@ -1,5 +1,5 @@
-// Download table column model. Visibility is persisted in settings.appearance.visibleColumns,
-// widths (a per-viewer convenience) in localStorage.
+// Download table column model. Visibility and order are persisted in settings.appearance.visibleColumns
+// (the columns shown, left to right), widths (a per-viewer convenience) in localStorage.
 
 import { tk } from "./i18n";
 import type { SortKey } from "./store";
@@ -34,8 +34,8 @@ export const COLUMNS: ColumnDef[] = [
   { key: "progress", label: tk("Progress"), width: 210, min: 120, sort: "progress" },
   { key: "speed", label: tk("Speed"), width: 92, min: 70, align: "end", sort: "speed" },
   { key: "eta", label: tk("Time left"), width: 84, min: 64, align: "end", sort: "eta" },
-  { key: "lastTry", label: tk("Last try"), width: 132, min: 80, align: "end", sort: "lastTry" },
-  { key: "added", label: tk("Added"), width: 132, min: 80, align: "end", sort: "added" },
+  { key: "lastTry", label: tk("Last try"), width: 148, min: 80, align: "end", sort: "lastTry" },
+  { key: "added", label: tk("Added"), width: 148, min: 80, align: "end", sort: "added" },
   { key: "saveDir", label: tk("Folder"), width: 200, min: 100, sort: "dir" },
   { key: "category", label: tk("Category"), width: 108, min: 80, sort: "category" },
   { key: "description", label: tk("Description"), width: 200, min: 100 },
@@ -43,19 +43,38 @@ export const COLUMNS: ColumnDef[] = [
 
 export const COLUMN_KEYS = COLUMNS.map((c) => c.key);
 
-/** Visible columns in canonical order; the name column is always shown. */
+const DEFAULT_VISIBLE: ColumnKey[] = ["name", "size", "status", "progress", "speed", "eta", "added"];
+
+/** The columns to show, in the order of `visible` (#224); the name column is always shown. */
 export function resolveColumns(visible: string[] | undefined): ColumnDef[] {
-  const set = new Set(visible?.length ? visible : ["name", "size", "status", "progress", "speed", "eta", "added"]);
-  set.add("name");
-  return COLUMNS.filter((c) => set.has(c.key));
+  const out: ColumnDef[] = [];
+  for (const key of visible?.length ? visible : DEFAULT_VISIBLE) {
+    const col = COLUMNS.find((c) => c.key === key);
+    if (col && !out.includes(col)) out.push(col);
+  }
+  if (!out.some((c) => c.key === "name")) out.unshift(COLUMNS[0]!);
+  return out;
 }
 
+/** Shows or hides a column; a column that comes back goes before the next one it precedes in the default order. */
 export function toggleColumn(visible: string[], key: ColumnKey): string[] {
   if (key === "name") return visible;
-  const set = new Set(visible);
-  if (set.has(key)) set.delete(key);
-  else set.add(key);
-  return COLUMN_KEYS.filter((k) => set.has(k) || k === "name");
+  const keys = resolveColumns(visible).map((c) => c.key);
+  if (keys.includes(key)) return keys.filter((k) => k !== key);
+  const next = COLUMN_KEYS.slice(COLUMN_KEYS.indexOf(key) + 1).find((k) => keys.includes(k));
+  const at = next ? keys.indexOf(next) : keys.length;
+  return [...keys.slice(0, at), key, ...keys.slice(at)];
+}
+
+/** Moves `from` to where `to` is: past it when it came from before it, before it otherwise. */
+export function moveColumn(visible: string[], from: ColumnKey, to: ColumnKey): string[] {
+  const keys = resolveColumns(visible).map((c) => c.key);
+  const a = keys.indexOf(from);
+  const b = keys.indexOf(to);
+  if (a < 0 || b < 0 || a === b) return keys;
+  keys.splice(a, 1);
+  keys.splice(b, 0, from);
+  return keys;
 }
 
 /** CSS grid template: leading checkbox, columns (name flexes), trailing actions. */
@@ -70,6 +89,27 @@ export function gridTemplate(cols: ColumnDef[], widths: Partial<Record<ColumnKey
 /** Minimum width of the whole row, so narrow windows scroll horizontally instead of squashing. */
 export function minRowWidth(cols: ColumnDef[], widths: Partial<Record<ColumnKey, number>>): number {
   return 36 + 40 + 24 + cols.reduce((sum, c) => sum + (c.key === "name" ? (widths.name ?? c.min) : Math.max(c.min, widths[c.key] ?? c.width)), 0);
+}
+
+/**
+ * Dragging the edge after column `i` by `delta` pixels (`w`: the columns' widths when the drag
+ * began). The edge follows the pointer: the column it moves towards gives up the room, then the
+ * ones past it in turn, each down to its minimum; the column on the other side gains it. The row
+ * keeps its width, so nothing else moves. The name column flexes: its width isn't stored, the grid
+ * gives it what the others leave, and it keeps the room it needs before `fitColumns` squeezes.
+ */
+export function resizeEdge(cols: ColumnDef[], i: number, w: number[], delta: number): Partial<Record<ColumnKey, number>> {
+  const floor = (j: number) => (cols[j]!.key === "name" ? Math.max(cols[j]!.min, Math.min(w[j]!, NAME_ROOM)) : cols[j]!.min);
+  const next = [...w];
+  const giving = delta > 0 ? cols.map((_, j) => j).slice(i + 1) : cols.map((_, j) => j).slice(0, i + 1).reverse();
+  let left = Math.abs(delta);
+  for (const j of giving) {
+    const take = Math.max(0, Math.min(left, next[j]! - floor(j)));
+    next[j]! -= take;
+    left -= take;
+  }
+  next[delta > 0 ? i : i + 1]! += Math.abs(delta) - left;
+  return Object.fromEntries(cols.flatMap((c, j) => (c.key === "name" ? [] : [[c.key, Math.round(next[j]!)]])));
 }
 
 /** Columns that give way first when the list is too narrow for all of them. */

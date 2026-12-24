@@ -15,6 +15,7 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   torrent: [680, 600],
   model: [760, 680],
   tools: [640, 600],
+  send: [920, 660],
   addurl: [600, 300],
   mini: [360, 220],
   dropzone: [112, 112],
@@ -64,9 +65,9 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
   }, [close]);
 
   const frame = (
-    <div className={`${kind === "pill" ? "wframe" : "wframe glass-strong"} ${className ?? ""}`}>
+    <div className={`wframe glass-strong ${className ?? ""}`}>
       {!bare && (
-        <header className="wtitle" data-tauri-drag-region>
+        <header className={actions ? "wtitle wtitle--actions" : "wtitle"} data-tauri-drag-region>
           {icon}
           <span className="wtitle__text" data-tauri-drag-region>
             {title}

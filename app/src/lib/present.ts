@@ -43,8 +43,11 @@ export function statusView(item: DownloadItem, progress?: Progress | null): Stat
 }
 
 /** Title-row status filter, applied on top of the sidebar view. */
-export function matchesFilter(status: Status, filter: "all" | "active" | "queued" | "completed" | "failed"): boolean {
+export function matchesFilter(status: Status, filter: "all" | "active" | "queued" | "completed" | "failed" | "missing"): boolean {
   switch (filter) {
+    case "missing":
+      // Finished downloads whose file is gone (#225): decided by the file check, see `listIds`.
+      return false;
     case "all":
       return true;
     case "active":
@@ -62,6 +65,12 @@ export const isUnfinished = (s: Status) => s !== "completed";
 export const canPause = (s: Status) => ["queued", "connecting", "downloading", "retrying", "processing"].includes(s);
 export const canResume = (s: Status) => ["idle", "paused", "failed"].includes(s);
 
+/** Use the saved rate as a starting point even when the global limiter is off (#346). */
+export function toggledSpeedLimit(on: boolean, savedRate?: number): number {
+  if (!on) return 0;
+  return savedRate || 2 * 1024 * 1024;
+}
+
 /** Done bytes, total and 0..1 fraction (null when the size is unknown). A part of a video being
  *  cut has no size until it's done; its share done comes with the progress instead. */
 export function progressOf(item: DownloadItem, progress?: Progress | null) {
@@ -70,6 +79,18 @@ export function progressOf(item: DownloadItem, progress?: Progress | null) {
   const total = share != null ? null : (progress?.size ?? item.size ?? null);
   const pct = item.status === "completed" ? 100 : share != null ? Math.min(100, Math.max(0, share * 100)) : percent(done, total);
   return { done, total, fraction: pct == null ? null : pct / 100, pct };
+}
+
+/**
+ * How many places a queue's download `from` moves to take the place of `to`, counted in the whole
+ * queue: the list on screen can hide some of it (a search). 0 when one of them isn't there.
+ */
+export function queueDistance(items: DownloadItem[], from: string, to: string): number {
+  const queueId = items.find((i) => i.id === from)?.queueId;
+  if (!queueId) return 0;
+  const order = items.filter((i) => i.queueId === queueId && !i.trashed).sort((a, b) => a.position - b.position);
+  const at = (id: string) => order.findIndex((i) => i.id === id);
+  return at(from) < 0 || at(to) < 0 ? 0 : at(to) - at(from);
 }
 
 export function formatPct(pct: number | null): string {

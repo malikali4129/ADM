@@ -5,7 +5,9 @@ import { Modal } from "../components/Modal";
 import { Icon } from "../design/icons";
 import { patchSettings } from "../lib/actions";
 import { t, tr } from "../lib/i18n";
+import { openUrl, REPO_URL } from "../lib/links";
 import { useApp } from "../lib/store";
+import { useUi } from "../lib/ui";
 import { pickFolder } from "../lib/win";
 import { BrowserConnect, useExtensionStatus } from "./BrowserConnect";
 import { keyLabel } from "../lib/platform";
@@ -65,7 +67,7 @@ function Welcome() {
     <div className="onboard__hero">
       <BrandTile size={84} />
       <h1>
-        {t("Ali Download Manager.")} <span className="adm-text">{t("Full speed.")}</span>
+        {t("One beam.")} <span className="adm-text">{t("Many rays.")}</span>
       </h1>
       <p>{t("ADM splits every download into parallel segments, resumes where it stopped and grabs videos from the pages you visit. Three quick steps and you are ready.")}</p>
     </div>
@@ -156,6 +158,59 @@ function Ready() {
           ),
         })}
       </p>
+      <GuideOffer />
+      <StarCard />
+    </div>
+  );
+}
+
+/** New users can go through the setup guide right after this one. */
+function GuideOffer() {
+  return (
+    <div className="onboard__star onboard__guide card">
+      <span className="onboard__staricon onboard__guideicon" aria-hidden="true">
+        <Icon name="settings" size={18} />
+      </span>
+      <div className="onboard__startxt">
+        <b>{t("Want to set ADM up your way?")}</b>
+        <span className="t-small text-secondary">{t("The setup guide walks you through language, look, layout and downloads. It takes a minute.")}</span>
+      </div>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() => {
+          void patchSettings({ onboardingDone: true });
+          useUi.getState().openSheet({ kind: "guide" });
+        }}
+      >
+        {t("Open the setup guide")}
+      </button>
+    </div>
+  );
+}
+
+/** A friendly, skippable ask: ADM is free, and stars on GitHub help people find it. */
+function StarCard() {
+  const [thanks, setThanks] = useState(false);
+  return (
+    <div className="onboard__star card">
+      <span className="onboard__staricon" aria-hidden="true">
+        <Icon name="star" size={18} />
+      </span>
+      <div className="onboard__startxt">
+        <b>{thanks ? t("Thank you!") : t("Like ADM?")}</b>
+        <span className="t-small text-secondary">{t("It’s free and open source. A star on GitHub helps more people find it.")}</span>
+      </div>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() => {
+          setThanks(true);
+          void openUrl(REPO_URL);
+        }}
+      >
+        <Icon name="star" size={14} /> {t("Star on GitHub")}
+      </button>
     </div>
   );
 }

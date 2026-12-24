@@ -8,7 +8,7 @@ pub(crate) mod remote;
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -186,6 +186,8 @@ pub(crate) struct Validators {
     pub etag: Option<String>,
     /// Byte ranges work (multi-connection mode).
     pub ranged: bool,
+    /// The storage service's hash of the whole file ([`whole_file_md5`]).
+    pub content_md5: Option<String>,
 }
 
 /// Per-download HTTP context shared by its fetchers.
@@ -204,7 +206,19 @@ pub(crate) struct HttpCtx {
     pub source_generation: Arc<AtomicU64>,
     /// See [`crate::DownloadRequest::window`].
     pub window: Option<(u64, u64)>,
+    /// Range requests answered with the whole file (`200`) in a row, by any connection (#336).
+    pub ignored_ranges: AtomicU32,
+    /// Set for a new download that may start over in one piece: then a server that keeps
+    /// ignoring ranges ends it with `RangeNotSupported` instead of being retried forever.
+    pub may_restart_in_one_piece: AtomicBool,
+    /// Requests go out under ADM's own name instead of a browser's: the server hung up on that
+    /// one (see `HttpFetcher::send_raw`).
+    pub own_name: AtomicBool,
 }
+
+/// Range requests answered with the whole file in a row before a new download starts over
+/// in one piece (#336). One or two are a passing hiccup some CDNs have.
+pub(crate) const IGNORED_RANGES_LIMIT: u32 = 8;
 
 impl HttpCtx {
     pub(crate) fn validators(&self) -> Validators {
@@ -290,6 +304,10 @@ pub(crate) fn parse_content_range(v: &str) -> Option<(u64, u64, Option<u64>)> {
         "*" => None,
         t => Some(t.parse().ok()?),
     };
+    // The last byte lies inside the file, and `b + 1` (the end) must not overflow.
+    if b == u64::MAX || total.is_some_and(|t| b >= t) {
+        return None;
+    }
     Some((a, b, total))
 }
 
@@ -302,6 +320,17 @@ pub(crate) fn parse_unsatisfied_range(v: &str) -> Option<u64> {
         .trim()
         .parse()
         .ok()
+}
+
+/// Links to download the way a browser does, with one connection and one request: the ones that
+/// expire in minutes, and Bandcamp's. Bandcamp sends parts for a few seconds, then answers the
+/// other connections with a web page and the link is dead (#336, #424).
+pub fn one_request_only(url: &Url) -> bool {
+    let bandcamp = url.host_str().is_some_and(|h| {
+        let h = h.trim_end_matches('.').to_ascii_lowercase();
+        h == "bcbits.com" || h.ends_with(".bcbits.com")
+    });
+    bandcamp || expires_soon(url)
 }
 
 /// A pre-signed link that stops working within minutes: S3, Cloudflare R2 and Google Cloud
@@ -360,6 +389,27 @@ pub(crate) fn strong_etag(etag: Option<&str>) -> Option<&str> {
     etag.filter(|e| !e.starts_with("W/") && e.starts_with('"'))
 }
 
+/// The hash of the whole file that a storage service sends with every part of it: Azure's
+/// `x-ms-blob-content-md5`, Google Cloud's `x-goog-hash: md5=…`. Two answers carrying the same
+/// one are the same file whatever their ETags: Microsoft's CDN serves the .NET installers from two
+/// uploads with different ETags, and every download of them failed as changed (#201).
+pub(crate) fn whole_file_md5(h: &HeaderMap) -> Option<String> {
+    let azure = h
+        .get("x-ms-blob-content-md5")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    if let Some(v) = azure {
+        return Some(v.to_string());
+    }
+    h.get_all("x-goog-hash")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .find_map(|p| p.trim().strip_prefix("md5=").filter(|m| !m.is_empty()))
+        .map(str::to_string)
+}
+
 /// `Retry-After` in seconds (HTTP-date values are ignored).
 pub(crate) fn retry_after(h: &HeaderMap) -> Option<Duration> {
     h.get(reqwest::header::RETRY_AFTER)?
@@ -391,6 +441,19 @@ pub(crate) fn header_text(h: &HeaderMap, name: reqwest::header::HeaderName) -> O
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links_for_one_request() {
+        let one = |u: &str| super::one_request_only(&url::Url::parse(u).unwrap());
+        assert!(one(
+            "https://p4.bcbits.com/download/album/13/mp3-320/7?id=1&sig=ab&token=2"
+        ));
+        assert!(one("https://BCBITS.com/a.zip"));
+        assert!(!one("https://notbcbits.com/a.zip"));
+        assert!(!one("https://bcbits.com.example.com/a.zip"));
+        assert!(one("https://example.com/a.zip?X-Amz-Expires=60"));
+        assert!(!one("https://example.com/a.zip"));
+    }
+
     #[test]
     fn short_lived_signed_links() {
         use super::{expires_soon, parse_sigv4_date};
@@ -479,6 +542,10 @@ mod tests {
         assert_eq!(parse_content_range("bytes 5-5/*"), Some((5, 5, None)));
         assert_eq!(parse_content_range("bytes 9-5/10"), None);
         assert_eq!(parse_content_range("items 0-1/2"), None);
+        assert_eq!(parse_content_range("bytes 0-10/10"), None);
+        assert_eq!(parse_content_range("bytes 0-0/0"), None);
+        assert_eq!(parse_content_range("bytes 0-18446744073709551615/*"), None);
+        assert_eq!(parse_content_range("bytes 0-9/10"), Some((0, 9, Some(10))));
         assert_eq!(parse_unsatisfied_range("bytes */0"), Some(0));
         assert_eq!(parse_unsatisfied_range("bytes */77"), Some(77));
         assert_eq!(strong_etag(Some("\"a\"")), Some("\"a\""));
