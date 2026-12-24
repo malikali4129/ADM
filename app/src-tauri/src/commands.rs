@@ -1142,6 +1142,12 @@ pub async fn show_main(app: AppHandle) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub async fn resize_pill(app: AppHandle, width: f64, height: f64) -> CmdResult<()> {
+    windows::resize_pill(&app, width, height);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();
@@ -1181,5 +1187,5 @@ pub async fn clipboard_write(text: String) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn data_dir(app: AppHandle) -> CmdResult<PathBuf> {
-    Ok(app.state::<Core>().data_dir())
+    Ok(app.state::<Core>().data_dir().to_path_buf())
 }

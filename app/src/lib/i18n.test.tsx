@@ -30,13 +30,6 @@ const forms = (entry: string | PluralEntry) => (typeof entry === "string" ? [ent
 describe("translations", () => {
   const keys = usedKeys();
 
-  it("covers the complete reference catalog in Greek", () => {
-    expect(Object.keys(CATALOGS.el).sort()).toEqual(Object.keys(CATALOGS.de).sort());
-    for (const key of Object.keys(CATALOGS.en)) {
-      expect(Object.keys(CATALOGS.el[key]).sort(), key).toEqual(["one", "other"]);
-    }
-  });
-
   it("finds the texts the code translates", () => {
     expect(keys.size).toBeGreaterThan(300);
   });

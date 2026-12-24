@@ -352,6 +352,7 @@ fn main() {
             commands::dispose_window,
             commands::toggle_dropzone,
             commands::show_main,
+            commands::resize_pill,
             commands::main_window_starts_visible,
             commands::native_material,
             commands::app_run_id,

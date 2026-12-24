@@ -14,12 +14,13 @@ import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format"
 import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { neverOpens, normalizeType } from "../../lib/openTypes";
+import { openUrl } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Settings } from "../../lib/types";
+import type { PillStyle, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
+import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_LINUX, IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
@@ -214,8 +215,79 @@ function NotchPlacement({ s }: { s: Settings }) {
     });
   }
 
+  const pillStyle: PillStyle = s.general.downloadPillStyle ?? "notch";
+  const pillWidth = s.general.downloadPillWidth ?? 240;
+  const pillHeight = s.general.downloadPillHeight ?? 36;
+  const offsetX = s.general.downloadPillOffsetX ?? 0;
+  const offsetY = s.general.downloadPillOffsetY ?? 0;
+
   return (
     <>
+      <Row title={t("Live notch adjuster")} hint={t("Open the notch on screen to tune its style, size and position in real time")}>
+        <div className="inline">
+          <button type="button" className="btn btn--sm" onClick={() => void attempt(api.openWindow("pill"))}>
+            {t("Preview notch")}
+          </button>
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            onClick={() =>
+              save({
+                general: {
+                  downloadPillStyle: "notch",
+                  downloadPillWidth: 240,
+                  downloadPillHeight: 36,
+                  downloadPillOffsetX: 0,
+                  downloadPillOffsetY: 0,
+                  downloadPillPosition: "top-center",
+                },
+              })
+            }
+          >
+            {t("Reset")}
+          </button>
+        </div>
+      </Row>
+      <Row title={t("Notch style")}>
+        <Segmented<PillStyle>
+          size="sm"
+          label={t("Notch style")}
+          value={pillStyle}
+          onChange={(v) => save({ general: { downloadPillStyle: v } })}
+          options={[
+            { value: "notch", label: t("Notch") },
+            { value: "capsule", label: t("Capsule") },
+            { value: "compact", label: t("Compact") },
+            { value: "dot", label: t("Camera dot") },
+          ]}
+        />
+      </Row>
+      {pillStyle !== "dot" && (
+        <Row title={t("Notch width")} hint={`${pillWidth} px`}>
+          <div style={{ width: 170 }}>
+            <Slider
+              label={t("Notch width")}
+              min={160}
+              max={360}
+              step={4}
+              value={pillWidth}
+              onChange={(v) => save({ general: { downloadPillWidth: v } })}
+            />
+          </div>
+        </Row>
+      )}
+      <Row title={pillStyle === "dot" ? t("Dot size") : t("Notch height")} hint={`${pillHeight} px`}>
+        <div style={{ width: 170 }}>
+          <Slider
+            label={pillStyle === "dot" ? t("Dot size") : t("Notch height")}
+            min={22}
+            max={48}
+            step={2}
+            value={pillHeight}
+            onChange={(v) => save({ general: { downloadPillHeight: v } })}
+          />
+        </div>
+      </Row>
       <Row title={t("Notch position")}>
         <Select
           label={t("Notch position")}
@@ -227,6 +299,30 @@ function NotchPlacement({ s }: { s: Settings }) {
             { value: "top-right", label: t("Top right") },
           ]}
         />
+      </Row>
+      <Row title={t("Horizontal offset")} hint={`${offsetX >= 0 ? "+" : ""}${offsetX} px`}>
+        <div style={{ width: 170 }}>
+          <Slider
+            label={t("Horizontal offset")}
+            min={-200}
+            max={200}
+            step={4}
+            value={offsetX}
+            onChange={(v) => save({ general: { downloadPillOffsetX: v } })}
+          />
+        </div>
+      </Row>
+      <Row title={t("Top offset")} hint={`${offsetY} px`}>
+        <div style={{ width: 170 }}>
+          <Slider
+            label={t("Top offset")}
+            min={0}
+            max={40}
+            step={2}
+            value={offsetY}
+            onChange={(v) => save({ general: { downloadPillOffsetY: v } })}
+          />
+        </div>
       </Row>
       <Row title={t("Notch monitor")}>
         <Select
@@ -1638,27 +1734,6 @@ function Advanced({ s }: { s: Settings }) {
         </Row>
       </Group>
     </>
-  );
-}
-
-/** A setting whose value is text to copy: an MCP config, a command. */
-function CodeRow({ title, hint, code }: { title: string; hint?: ReactNode; code: string }) {
-  const copy = async () => {
-    if (await copyText(code)) toast(t("Copied"), { kind: "success", ms: 2200 });
-  };
-  return (
-    <div className="srow srow--code">
-      <div className="srow__txt">
-        <div className="srow__t1">{title}</div>
-        {hint && <div className="srow__t2">{hint}</div>}
-        <div className="codebox">
-          <pre className="codebox__text">{code}</pre>
-          <button type="button" className="btn btn--sm codebox__copy" onClick={() => void copy()}>
-            <Icon name="copy" size={14} /> {t("Copy")}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 

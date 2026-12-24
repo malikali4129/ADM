@@ -77,7 +77,7 @@ fn spec(kind: &str) -> Spec {
             "ADM Mini",
         ),
         "dropzone" => s(112.0, 112.0, true, false, "ADM Drop Zone"),
-        "pill" => s(380.0, 260.0, true, false, "ADM Pill"),
+        "pill" => s(256.0, 48.0, true, false, "ADM Pill"),
         _ => s(720.0, 560.0, false, true, "ADM"),
     }
 }
@@ -519,9 +519,13 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     let zoom = zoom();
     let text = text_scale();
     let (width, height) = zoomed(app, (sp.width, sp.height), zoom * text);
-    let (min_w, min_h) = min_size(&sp);
-    let full = zoom * text;
-    let (min_w, min_h) = ((min_w * full).min(width), (min_h * full).min(height));
+    let (min_w, min_h) = if kind == "pill" {
+        (24.0, 24.0)
+    } else {
+        let (mw, mh) = min_size(&sp);
+        let full = zoom * text;
+        ((mw * full).min(width), (mh * full).min(height))
+    };
     // `__ADM_TEXT_SCALE__`: for windows that fit themselves to their content (lib/zoom.ts).
     let init = format!(
         "if (!location.hash) history.replaceState(null, '', '#{route}'); window.__ADM_TEXT_SCALE__ = {text};"
@@ -676,8 +680,11 @@ fn place_pill(app: &AppHandle, window: &WebviewWindow, settings: &adm_core::sett
         return;
     };
     let area = monitor.work_area();
-    let edge_margin = (16.0 * monitor.scale_factor()) as i32;
-    let x = match settings.general.download_pill_position {
+    let scale = monitor.scale_factor();
+    let edge_margin = (16.0 * scale) as i32;
+    let offset_x = (f64::from(settings.general.download_pill_offset_x.clamp(-400, 400)) * scale).round() as i32;
+    let offset_y = (f64::from(settings.general.download_pill_offset_y.min(64)) * scale).round() as i32;
+    let base_x = match settings.general.download_pill_position {
         adm_core::settings::PillPosition::TopLeft => area.position.x + edge_margin,
         adm_core::settings::PillPosition::TopCenter => {
             area.position.x + (area.size.width as i32 - size.width as i32) / 2
@@ -686,7 +693,8 @@ fn place_pill(app: &AppHandle, window: &WebviewWindow, settings: &adm_core::sett
             area.position.x + area.size.width as i32 - size.width as i32 - edge_margin
         }
     };
-    let y = area.position.y;
+    let x = base_x + offset_x;
+    let y = area.position.y + offset_y;
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
@@ -697,6 +705,20 @@ pub fn reposition_pill(app: &AppHandle, settings: &adm_core::settings::Settings)
         } else {
             let _ = window.close();
         }
+    }
+}
+
+/// Resize the floating notch window tightly around its visible content so surrounding
+/// desktop/browser windows remain 100% clickable, then re-anchor it to its configured spot.
+pub fn resize_pill(app: &AppHandle, width: f64, height: f64) {
+    let Some(window) = app.get_webview_window("pill") else {
+        return;
+    };
+    let w = width.clamp(28.0, 420.0).ceil();
+    let h = height.clamp(24.0, 320.0).ceil();
+    let _ = window.set_size(tauri::LogicalSize::new(w, h));
+    if let Some(core) = app.try_state::<Core>() {
+        place_pill(app, &window, &core.settings());
     }
 }
 
@@ -912,6 +934,7 @@ static MAIN_RECT: Mutex<Option<Rect>> = Mutex::new(None);
 /// of the monitor it's mostly on. A maximized window is left alone. Idea and measurements from
 /// PR #61 by karayelxyz.
 pub fn restore_main(app: &AppHandle, main: &WebviewWindow) {
+    let _ = main.set_min_size(Some(tauri::LogicalSize::new(920.0, 560.0)));
     #[cfg(windows)]
     {
         if main.is_maximized().unwrap_or(false) || main.is_fullscreen().unwrap_or(false) {

@@ -346,6 +346,7 @@ export const api = {
   disposeWindow: () => invoke<void>("dispose_window"),
   toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
+  resizePill: (width: number, height: number) => invoke<void>("resize_pill", { width, height }),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),
   appRunId: () => invoke<number>("app_run_id"),
   /** Whether the OS puts a material (Mica / vibrancy) behind the window. */

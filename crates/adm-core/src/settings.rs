@@ -111,6 +111,16 @@ pub enum PillPosition {
     TopRight,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PillStyle {
+    #[default]
+    Notch,
+    Capsule,
+    Compact,
+    Dot,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct General {
@@ -131,6 +141,16 @@ pub struct General {
     pub download_pill_position: PillPosition,
     /// Target monitor for the notch download pill ("primary" or a monitor name).
     pub download_pill_monitor: String,
+    /// Visual style of the notch pill ("notch", "capsule", "compact", "dot").
+    pub download_pill_style: PillStyle,
+    /// Collapsed pill width in CSS pixels (150–360).
+    pub download_pill_width: u16,
+    /// Collapsed pill height / camera-dot diameter in CSS pixels (22–52).
+    pub download_pill_height: u16,
+    /// Horizontal fine-tune offset in logical pixels (-400..=400).
+    pub download_pill_offset_x: i16,
+    /// Vertical top offset in logical pixels (0..=64).
+    pub download_pill_offset_y: u16,
     /// Show the per-download progress window when a download starts.
     pub show_progress_window: bool,
     /// Only while the main window is closed or minimized (#108): with the list on screen the
@@ -181,6 +201,11 @@ impl Default for General {
             show_download_pill: true,
             download_pill_position: PillPosition::TopCenter,
             download_pill_monitor: "primary".to_string(),
+            download_pill_style: PillStyle::Notch,
+            download_pill_width: 240,
+            download_pill_height: 36,
+            download_pill_offset_x: 0,
+            download_pill_offset_y: 0,
             show_progress_window: false,
             progress_window_in_background_only: false,
             show_completion_dialog: true,

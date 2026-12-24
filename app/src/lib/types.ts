@@ -228,6 +228,7 @@ export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
 export type Calendar = "jalali" | "gregorian";
 export type PillPosition = "top-left" | "top-center" | "top-right";
+export type PillStyle = "notch" | "capsule" | "compact" | "dot";
 
 export interface Settings {
   general: {
@@ -241,6 +242,11 @@ export interface Settings {
     showDownloadPill: boolean;
     downloadPillPosition: PillPosition;
     downloadPillMonitor: string;
+    downloadPillStyle?: PillStyle;
+    downloadPillWidth?: number;
+    downloadPillHeight?: number;
+    downloadPillOffsetX?: number;
+    downloadPillOffsetY?: number;
     showProgressWindow: boolean;
     progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;

@@ -103,8 +103,7 @@ export function isJalaliCalendar(): boolean {
 
 /** Locale for dates and times: the UI language, with Western digits like the rest of the UI. */
 export function getLocale(): string {
-  if (current === "fa") return `fa-u-ca-${calendar === "gregorian" ? "gregory" : "persian"}-nu-latn`;
-  return current === "ar" || current === "bn" ? `${current}-u-nu-latn` : current;
+  return current === "ar" ? `${current}-u-nu-latn` : current;
 }
 
 type Vars = Record<string, string | number>;

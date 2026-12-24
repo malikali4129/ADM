@@ -35,7 +35,7 @@ export function LanguageGlobe({ value, onChange }: { value: string; onChange: (c
   const options = useMemo(() => [{ code: "", name: t("Same as the system") }, ...LANGUAGES.map((l) => ({ code: l.code as string, name: l.name }))], []);
   const index = Math.max(0, options.findIndex((o) => o.code === value));
   const shown = value || resolveLanguage("");
-  const rtl = getLanguage() === "ar" || getLanguage() === "fa";
+  const rtl = getLanguage() === "ar";
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>(viewOf(shown));
   const anim = useRef<{ from: View; to: View; start: number; dur: number } | null>(null);

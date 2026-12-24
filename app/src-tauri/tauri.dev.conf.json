@@ -5,7 +5,18 @@
     "windows": [
       {
         "label": "main",
-        "title": "ADM Dev"
+        "title": "ADM Dev",
+        "url": "index.html",
+        "width": 1320,
+        "height": 820,
+        "minWidth": 920,
+        "minHeight": 560,
+        "center": true,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "shadow": true,
+        "dragDropEnabled": false
       }
     ]
   }
